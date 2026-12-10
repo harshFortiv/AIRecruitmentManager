@@ -1,0 +1,12 @@
+export type CandidateDocument = { id: number; filename: string; content_type: string; size_bytes: number; uploaded_at: string }
+export type Candidate = { id: number; name: string; email: string; phone: string; location: string; title: string; experience: number; skills: string[]; education?: string; experience_summary?: string; application_count: number; resume_path?: string; resume_text?: string; documents?: CandidateDocument[] }
+export type Job = { id: number; title: string; department: string; location: string; type: string; skills: string[]; experience_min: number; status: string; applicant_count: number; description: string; qualifications?: string }
+export type Application = { id: number; status: string; applied_at: string; notes?: string; status_history?: { status: string; changed_at: string; note: string }[]; screenings?: { id: number; score: number; recommendation: string; experience_summary: string }[]; interviews?: Interview[]; candidate_id: number; job_id: number; candidate: { id: number; name: string; email: string; title: string }; job: { id: number; title: string; department: string }; latest_screening: { score: number; recommendation: string } | null }
+export type Interview = { id: number; application_id: number; interviewer: string; scheduled_at: string; status: string; meeting_url: string; notes?: string; candidate: string; job: string; feedback: { rating: number; comments: string }[] }
+export type Question = { id: number; text: string; category: string; role: string; difficulty: string; expected_answer: string; evaluation_criteria: string }
+export type EmailTemplate = { id: number; name: string; subject: string; body: string; category: string }
+export type Screening = { id: number; candidate: string; job: string; score: number; matched_skills: string[]; missing_skills: string[]; recommendation: string; explanation: string; experience_summary?: string }
+export type EmailDraft = { id: number; recipient: string; subject: string; body: string; template_id: number | null; status: string; updated_at: string }
+export type Recruiter = { id: number; name: string; email: string; role: string }
+export type Section = 'Overview' | 'Candidates' | 'Jobs' | 'Applications' | 'AI Screening' | 'Question bank' | 'Interviews' | 'Email templates' | 'Ask AI'
+export type Dashboard = { total_candidates: number; active_jobs: number; applications: number; shortlisted: number; upcoming_interviews: number; pipeline: { name: string; value: number }[]; recent_applications: Application[]; upcoming: Interview[] }

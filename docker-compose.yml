@@ -1,0 +1,31 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-replace-this-before-deployment}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      DEMO_SEED: ${DEMO_SEED:-false}
+      DATABASE_URL: sqlite:////app/data/fortiv.db
+      UPLOAD_DIR: /app/uploads
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    volumes:
+      - fortiv-data:/app/data
+      - fortiv-uploads:/app/uploads
+    ports:
+      - "8000:8000"
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_URL: http://localhost:8000/api
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  fortiv-data:
+  fortiv-uploads:
