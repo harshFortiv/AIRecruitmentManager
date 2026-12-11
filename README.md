@@ -453,18 +453,7 @@ npm run build
 - Replace the development JWT secret, use HTTPS/reverse proxy controls for deployment, restrict CORS to trusted origins, and establish database/upload backups.
 - Demo data is opt-in. Demo-mode sample credentials are for local development only and must never be used in production.
 
-## Current scope and limitations
 
-The source snapshot is an internal recruitment tracker with recruiter-driven data entry and document upload. The following are not implemented in this snapshot unless separately added later:
-
-- Automatic monitoring or synchronisation of a Fortiv mailbox/inbox.
-- Automatic ingestion of email attachments or candidate enquiries from email.
-- Sending email through SMTP, Gmail, Microsoft 365, or another provider.
-- Background job queues or asynchronous AI processing.
-- A dedicated multi-tenant organisation/workspace model.
-- Production-grade role/permission administration, audit logging, and enterprise deployment controls.
-
-The database currently uses SQLite. For a larger multi-user production deployment, assess a managed relational database, stronger authorisation boundaries, file storage strategy, operational monitoring, and migration tooling.
 
 ## Further documentation
 
