@@ -63,6 +63,12 @@ Run backend API workflow tests from the project root:
 .\.venv\Scripts\python.exe -m pytest backend\tests -q
 ```
 
+The backend tests are modularized under `backend/tests/`, with shared fixtures and helpers in `conftest.py`. Run one test file independently, for example:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest backend\tests\test_ai_screening.py -q
+```
+
 Type-check and build the frontend:
 
 ```powershell

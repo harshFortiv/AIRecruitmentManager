@@ -5,8 +5,11 @@ type UploadProgressHandler = (event: AxiosProgressEvent) => void
 
 export const authService = {
   setupStatus: () => api.get('/auth/setup-status'),
-  login: (email: string, password: string, name: string, setup: boolean) =>
-    api.post(setup ? '/auth/setup' : '/auth/login', setup ? { name, email, password } : { email, password }),
+  authenticate: (email: string, password: string, name: string, mode: 'login' | 'setup' | 'register') =>
+    api.post(
+      mode === 'setup' ? '/auth/setup' : mode === 'register' ? '/auth/register' : '/auth/login',
+      mode === 'login' ? { email, password } : { name, email, password },
+    ),
 }
 
 export const workspaceService = {

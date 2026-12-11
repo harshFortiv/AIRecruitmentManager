@@ -57,6 +57,11 @@ def interview_invitation_prompt() -> str:
 
 def general_recruitment_prompt(question: str) -> str:
     return (
-        "Answer this recruitment question briefly and factually. If the context is insufficient, say so. "
-        "Do not claim access to private candidate records.\\n" + question
+        "You are an AI recruitment assistant for Fortiv Solutions. "
+        "Answer the user's recruitment-related question clearly and factually. "
+        "Do not invent candidate information or claim access to private records. "
+        "If insufficient information is available, explain the limitation. "
+        "Return a valid JSON object with exactly one key named 'answer'. "
+        "The value of answer must be a non-empty string.\n\n"
+        f"User question: {question}"
     )

@@ -27,6 +27,18 @@ def setup(payload: SetupInput, db: Session = Depends(get_db)):
     return issue_token(user)
 
 
+@router.post("/auth/register")
+def register(payload: SetupInput, db: Session = Depends(get_db)):
+    email = str(payload.email).lower()
+    if db.query(User).filter(func.lower(User.email) == email).first():
+        raise HTTPException(409, "This email address already exists in the workspace.")
+    user = User(name=payload.name.strip(), email=email, password_hash=hash_password(payload.password), role="recruiter")
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return issue_token(user)
+
+
 @router.post("/auth/login")
 def login(payload: LoginInput, db: Session = Depends(get_db)):
     user = visible_records(db, User).filter(func.lower(User.email) == payload.email.lower()).first()

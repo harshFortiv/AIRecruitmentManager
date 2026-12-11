@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import {
-  ArrowRight, Bell, BriefcaseBusiness, CalendarDays, Check, ChevronDown, ChevronRight, CircleHelp,
+  ArrowRight, BriefcaseBusiness, CalendarDays, Check, ChevronDown, ChevronRight, CircleHelp,
   ClipboardList, LayoutDashboard, LogOut, Mail, Menu, MessageSquareText,
-  Search, Settings2, Sparkles, Users, X, LoaderCircle,
+  Search, Sparkles, Users, X, LoaderCircle,
 } from 'lucide-react'
 import './App.css'
 import { friendlyError, initials } from './services/api'
@@ -12,6 +12,7 @@ import { Login } from './pages/Login'
 import { SectionContent } from './components/WorkspacePages'
 import { CandidateDialog, CreateDialog, JobDialog } from './components/dialogs/RecruitmentDialogs'
 import type { Application, Candidate, Dashboard, EmailDraft, EmailTemplate, Interview, Job, Question, Recruiter, Screening, Section } from './types'
+import fortivLogo from './assets/fortiv-logo.png'
 
 const navItems: { label: Section; icon: typeof LayoutDashboard; group: string }[] = [
   { label: 'Overview', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -78,8 +79,8 @@ function App() {
   const filteredApplications = useMemo(() => applications.filter((a) => `${a.candidate.name} ${a.candidate.email} ${a.job.title} ${a.status}`.toLowerCase().includes(search.toLowerCase())), [applications, search])
 
   const signOut = () => { localStorage.removeItem('fortiv-token'); setToken(null); setCurrentUser(null) }
-  const handleLogin = async (email: string, password: string, name: string, setup: boolean) => {
-    const result = await authService.login(email, password, name, setup)
+  const handleLogin = async (email: string, password: string, name: string, mode: 'login' | 'setup' | 'register') => {
+    const result = await authService.authenticate(email, password, name, mode)
     localStorage.setItem('fortiv-token', result.data.access_token)
     setCurrentUser(result.data.user)
     setToken(result.data.access_token)
@@ -92,8 +93,7 @@ function App() {
     <div className="app-shell">
       <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
         <div className="brand">
-          <div className="brand-mark"><span>F</span></div>
-          <div><strong>fortiv</strong><small>PEOPLE & TALENT</small></div>
+          <img className="brand-logo" src={fortivLogo} alt="Fortiv Solutions" />
           <button className="icon-btn mobile-close" onClick={() => setMobileNav(false)} aria-label="Close menu"><X size={18} /></button>
         </div>
         <div className="workspace-switch"><div className="workspace-icon">FS</div><div><b>Fortiv Solutions</b><span>Talent workspace</span></div><ChevronDown size={15} /></div>
@@ -112,7 +112,6 @@ function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="upgrade-card"><span className="upgrade-spark"><Sparkles size={16} /></span><b>Good hiring starts here</b><p>Your talent workspace is ready to grow.</p><button onClick={() => setSection('Ask AI')}>Explore Ask AI <ArrowRight size={14} /></button></div>
-          <button className="nav-link settings-link"><Settings2 size={18} /><span>Settings</span></button>
           <div className="user-card">          <div className="avatar avatar-lavender">{initials(currentUser?.name || 'Recruiter')}</div><div><b>{currentUser?.name || 'Recruiter'}</b><span>{currentUser?.email || 'Talent account'}</span></div><button className="icon-btn" onClick={signOut} title="Sign out"><LogOut size={17} /></button></div>
         </div>
       </aside>
@@ -124,7 +123,6 @@ function App() {
           <div className="breadcrumbs"><span>Workspace</span><ChevronRight size={14} /><b>{section}</b></div>
           <div className="top-actions">
             <div className="top-search"><Search size={16} /><input placeholder="Search candidates, jobs, applications..." value={search} onChange={(e) => setSearch(e.target.value)} /><kbd>⌘ K</kbd></div>
-            <button className="icon-btn notification-btn" aria-label="Notifications"><Bell size={18} /><i /></button>
             <div className="avatar avatar-lavender top-avatar" title={currentUser?.email}>{initials(currentUser?.name || 'Recruiter')}</div>
           </div>
         </header>
