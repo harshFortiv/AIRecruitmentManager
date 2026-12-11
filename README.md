@@ -19,7 +19,6 @@ An internal applicant-tracking and recruitment workspace for managing jobs, cand
 - [API overview](#api-overview)
 - [Testing](#testing)
 - [Security, privacy, and operational notes](#security-privacy-and-operational-notes)
-- [Current scope and limitations](#current-scope-and-limitations)
 - [Further documentation](#further-documentation)
 
 ## Overview
