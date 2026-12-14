@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { BriefcaseBusiness, LoaderCircle, Mail, Plus, Sparkles, Upload, X } from 'lucide-react'
-import { friendlyError, initials } from '../../services/api'
+import { BriefcaseBusiness, Download, LoaderCircle, Mail, Plus, Sparkles, Upload, X } from 'lucide-react'
+import { formatDate, friendlyError, initials } from '../../services/api'
 import { candidateService, jobService, questionService, recordService } from '../../services/recruitment'
+import { APPLICATION_STAGES, applicationStageLabel } from '../../types'
 import type { Application, Candidate, CandidateDocument, Job, Section } from '../../types'
 import { SkillPills } from '../common/RecruitmentCommon'
 
@@ -15,12 +16,12 @@ export function CreateDialog({ section, candidates, jobs, applications, onClose,
   const [generationJob, setGenerationJob] = useState('')
   const [generatedQuestions, setGeneratedQuestions] = useState<{ text: string; expected_answer: string; evaluation_criteria: string }[]>([])
   const formRef = useRef<HTMLFormElement>(null)
-  const formConfigs: Partial<Record<Section, { title: string; endpoint: string; fields: { name: string; label: string; type?: string; options?: string[]; placeholder?: string }[] }>> = {
+  const formConfigs: Partial<Record<Section, { title: string; endpoint: string; fields: { name: string; label: string; type?: string; options?: string[]; placeholder?: string; min?: string; step?: string; defaultValue?: string }[] }>> = {
     Candidates: { title: 'Add a candidate', endpoint: '/candidates', fields: [{ name: 'name', label: 'Full name', placeholder: 'e.g. Alex Morgan' }, { name: 'email', label: 'Email address', type: 'email' }, { name: 'phone', label: 'Phone number' }, { name: 'title', label: 'Current role' }, { name: 'location', label: 'Location' }, { name: 'experience', label: 'Years of experience', type: 'number' }, { name: 'skills', label: 'Skills (comma separated)', placeholder: 'React, TypeScript, CSS' }, { name: 'education', label: 'Education', type: 'textarea' }, { name: 'experience_summary', label: 'Experience summary', type: 'textarea' }] },
-    Jobs: { title: 'Create a job opening', endpoint: '/jobs', fields: [{ name: 'title', label: 'Job title' }, { name: 'department', label: 'Department' }, { name: 'location', label: 'Location' }, { name: 'type', label: 'Employment type', options: ['Full-time', 'Part-time', 'Contract', 'Internship'] }, { name: 'experience_min', label: 'Minimum years of experience', type: 'number' }, { name: 'skills', label: 'Required skills (comma separated)' }, { name: 'qualifications', label: 'Required qualifications', type: 'textarea' }, { name: 'description', label: 'Job description', type: 'textarea' }] },
+    Jobs: { title: 'Create a job opening', endpoint: '/jobs', fields: [{ name: 'title', label: 'Job title' }, { name: 'department', label: 'Department' }, { name: 'location', label: 'Location' }, { name: 'type', label: 'Employment type', options: ['Full-time', 'Part-time', 'Contract', 'Internship'] }, { name: 'experience_min', label: 'Minimum years of experience', type: 'number' }, { name: 'vacancies', label: 'Number of vacancies', type: 'number', min: '1', step: '1', defaultValue: '1' }, { name: 'status', label: 'Status', options: ['Open', 'On hold', 'Closed'], defaultValue: 'Open' }, { name: 'skills', label: 'Required skills (comma separated)' }, { name: 'qualifications', label: 'Required qualifications', type: 'textarea' }, { name: 'description', label: 'Job description', type: 'textarea' }] },
     'Question bank': { title: 'Add an interview question', endpoint: '/questions', fields: [{ name: 'text', label: 'Question', type: 'textarea' }, { name: 'category', label: 'Category', options: ['Technical', 'Behavioral', 'HR'] }, { name: 'role', label: 'Role', placeholder: 'e.g. Frontend Engineer' }, { name: 'difficulty', label: 'Difficulty', options: ['Easy', 'Medium', 'Hard'] }, { name: 'expected_answer', label: 'Expected answer', type: 'textarea' }, { name: 'evaluation_criteria', label: 'Evaluation criteria', type: 'textarea' }] },
     'Email templates': { title: 'Create an email template', endpoint: '/email-templates', fields: [{ name: 'name', label: 'Template name' }, { name: 'category', label: 'Category', options: ['Acknowledgement', 'Interview', 'Follow-up', 'Offer', 'Rejection', 'General'] }, { name: 'subject', label: 'Subject line' }, { name: 'body', label: 'Email body', type: 'textarea' }] },
-    Applications: { title: 'Add an application', endpoint: '/applications', fields: [{ name: 'candidate_id', label: 'Candidate', options: candidates.map((c) => `${c.id}|${c.name}`) }, { name: 'job_id', label: 'Job opening', options: jobs.map((j) => `${j.id}|${j.title}`) }, { name: 'status', label: 'Stage', options: ['New', 'Review', 'Screening', 'Shortlisted', 'Interview', 'Offer', 'Rejected'] }, { name: 'notes', label: 'Recruiter notes', type: 'textarea' }] },
+    Applications: { title: 'Add an application', endpoint: '/applications', fields: [{ name: 'candidate_id', label: 'Candidate', options: candidates.map((c) => `${c.id}|${c.name}`) }, { name: 'job_id', label: 'Job opening', options: jobs.map((j) => `${j.id}|${j.title}`) }, { name: 'status', label: 'Stage', options: APPLICATION_STAGES.map((stage) => `${stage.value}|${stage.label}`) }, { name: 'notes', label: 'Recruiter notes', type: 'textarea' }] },
     Interviews: { title: 'Schedule an interview', endpoint: '/interviews', fields: [{ name: 'application_id', label: 'Candidate and job application', options: applications.map((a) => `${a.id}|${a.candidate.name} — ${a.job.title}`) }, { name: 'interviewer', label: 'Interviewer' }, { name: 'scheduled_at', label: 'Date and time', type: 'datetime-local' }, { name: 'meeting_url', label: 'Meeting link (optional)' }, { name: 'notes', label: 'Interview notes', type: 'textarea' }] },
     'AI Screening': { title: 'Run a CV screening', endpoint: '', fields: [] },
   }
@@ -33,7 +34,7 @@ export function CreateDialog({ section, candidates, jobs, applications, onClose,
     config.fields.forEach((field) => {
       const value = String(form.get(field.name) || '').trim()
       if (field.name === 'skills') body.skills = value.split(',').map((skill) => skill.trim()).filter(Boolean)
-      else if (['experience', 'experience_min', 'candidate_id', 'job_id', 'application_id'].includes(field.name)) body[field.name] = Number(value || 0)
+      else if (['experience', 'experience_min', 'vacancies', 'candidate_id', 'job_id', 'application_id'].includes(field.name)) body[field.name] = Number(value || 0)
       else body[field.name] = value
     })
     setBusy(true); setError('')
@@ -96,7 +97,7 @@ export function CreateDialog({ section, candidates, jobs, applications, onClose,
   return <div className="modal-backdrop" onClick={onClose}><form ref={formRef} className="modal-card create-modal" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}><div className="modal-head"><div><span className="eyebrow">FORTIV WORKSPACE</span><h2>{config.title}</h2></div><button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></div>{error && <div className="form-error">{error}</div>}
     {section === 'Candidates' && <div className="resume-form-upload form-wide"><label>Resume (PDF/DOCX)<input type="file" accept=".pdf,.docx" onChange={(e) => { setResumeFile(e.target.files?.[0] || null); setParsedResume(false) }} /></label><button type="button" className="outline-btn" onClick={() => void parseResume()} disabled={!resumeFile || busy}>{busy ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />} Extract details from CV</button>{parsedResume && <span className="muted">Resume details extracted. Review and edit before saving.</span>}{busy && resumeFile && <progress max="100" value={uploadProgress} aria-label="Resume upload progress" />}</div>}
     {section === 'Question bank' && <div className="generated-question-tools form-wide"><label>Generate from job<select value={generationJob} onChange={(e) => setGenerationJob(e.target.value)}><option value="">Select a job…</option>{jobs.map((job) => <option value={job.id} key={job.id}>{job.title}</option>)}</select></label><button type="button" className="outline-btn" onClick={() => void generateQuestions()} disabled={generating || busy || !jobs.length}>{generating ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />} Generate from job description</button></div>}
-    <div className="form-grid">{config.fields.map((field) => <label key={field.name} className={field.type === 'textarea' || field.name === 'skills' ? 'form-wide' : ''}>{field.label}{field.type === 'textarea' ? <textarea name={field.name} placeholder={field.placeholder} rows={3} required={!optionalFields.includes(field.name)} /> : field.options ? <select name={field.name} required={!optionalFields.includes(field.name)} defaultValue=""><option value="" disabled>Select {field.label.toLowerCase()}…</option>{field.options.map((o) => { const [value, ...label] = o.split('|'); return <option key={o} value={value}>{label.length ? label.join('|') : o}</option> })}</select> : <input name={field.name} type={field.type || 'text'} placeholder={field.placeholder} min={field.type === 'number' ? '0' : undefined} step={field.type === 'number' ? '0.5' : undefined} required={!optionalFields.includes(field.name)} />}</label>)}</div>
+    <div className="form-grid">{config.fields.map((field) => <label key={field.name} className={field.type === 'textarea' || field.name === 'skills' ? 'form-wide' : ''}>{field.label}{field.type === 'textarea' ? <textarea name={field.name} placeholder={field.placeholder} rows={3} required={!optionalFields.includes(field.name)} /> : field.options ? <select name={field.name} required={!optionalFields.includes(field.name)} defaultValue={field.defaultValue || ''}><option value="" disabled>Select {field.label.toLowerCase()}…</option>{field.options.map((o) => { const [value, ...label] = o.split('|'); return <option key={o} value={value}>{label.length ? label.join('|') : o}</option> })}</select> : <input name={field.name} type={field.type || 'text'} placeholder={field.placeholder} min={field.min || (field.type === 'number' ? '0' : undefined)} step={field.step || (field.type === 'number' ? '0.5' : undefined)} defaultValue={field.defaultValue} required={!optionalFields.includes(field.name)} />}</label>)}</div>
     {generatedQuestions.length > 0 && <div className="generated-question-review form-wide"><h3>Review generated questions</h3>{generatedQuestions.map((question, index) => <article key={`${index}-${question.text}`}><b>{index + 1}. {question.text}</b><p><strong>Expected answer:</strong> {question.expected_answer || 'Not provided'}</p><p><strong>Evaluation criteria:</strong> {question.evaluation_criteria || 'Not provided'}</p></article>)}<button type="button" className="primary-btn" onClick={() => void saveGeneratedQuestions()} disabled={busy}>Approve and save questions</button></div>}
     <div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn" disabled={busy}>{busy && <LoaderCircle size={16} className="spin" />}<Plus size={16} /> Save</button></div></form></div>
 }
@@ -105,6 +106,7 @@ export function CreateDialog({ section, candidates, jobs, applications, onClose,
 export function CandidateDialog({ candidate, applications, onClose, onNotice, onUpdate }: { candidate: Candidate; applications: Application[]; onClose: () => void; onNotice: (message: string) => void; onUpdate: () => Promise<void> }) {
   const [profile, setProfile] = useState(candidate)
   const [uploading, setUploading] = useState(false)
+  const [downloadingResume, setDownloadingResume] = useState(false)
   const [documentProgress, setDocumentProgress] = useState(0)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -115,6 +117,30 @@ export function CandidateDialog({ candidate, applications, onClose, onNotice, on
     const data = new FormData(); data.append('file', file); setUploading(true)
     try { await candidateService.uploadResume(candidate.id, data, (event) => { if (event.total) setDocumentProgress(Math.round(event.loaded * 100 / event.total)) }); const result = await candidateService.get(candidate.id); setProfile(result.data); onNotice('Resume uploaded and parsed successfully.'); await onUpdate() }
     catch (e) { onNotice(friendlyError(e)) } finally { setUploading(false) }
+  }
+  const downloadResume = async () => {
+    if (!profile.resume_path) return
+    const preview = window.open('about:blank', '_blank')
+    if (!preview) { onNotice('Allow pop-ups to view the secured resume.'); return }
+    preview.opener = null
+    setDownloadingResume(true)
+    try {
+      const response = await candidateService.downloadResume(profile.id)
+      const blob = response.data as Blob
+      const contentType = String(response.headers['content-type'] || blob.type)
+      if (contentType.includes('application/json')) {
+        const payload = JSON.parse(await blob.text()) as { url?: string }
+        if (!payload.url) throw new Error('Secure resume link was not returned.')
+        preview.location.replace(payload.url)
+      } else {
+        const objectUrl = URL.createObjectURL(blob)
+        preview.location.replace(objectUrl)
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+      }
+    } catch (e) {
+      preview.close()
+      onNotice(friendlyError(e))
+    } finally { setDownloadingResume(false) }
   }
   const uploadDocuments = async (files: FileList | null) => {
     if (!files?.length) return
@@ -181,12 +207,12 @@ export function CandidateDialog({ candidate, applications, onClose, onNotice, on
         <div className="profile-contact"><span><Mail size={15} />{profile.email || 'No email provided'}</span><span><BriefcaseBusiness size={15} />{profile.experience > 0 ? `${profile.experience} years experience` : 'Experience not recorded'}</span></div>
         <div className="profile-section"><h3>Skills</h3><SkillPills skills={profile.skills} /></div>
         {(profile.education || profile.experience_summary) && <div className="profile-section"><h3>Education & experience</h3>{profile.education && <p>{profile.education}</p>}{profile.experience_summary && <p>{profile.experience_summary}</p>}</div>}
-        <div className="profile-section"><div className="profile-section-head"><h3>Resume</h3><label className="outline-btn upload-label"><Upload size={15} />{uploading ? 'Uploading…' : profile.resume_path ? 'Replace resume' : 'Upload CV'}<input type="file" accept=".pdf,.docx" disabled={uploading} onChange={(e) => void upload(e.target.files?.[0])} hidden /></label></div><p className="muted">{profile.resume_path ? 'Resume uploaded and text extracted for screening.' : 'PDF or DOCX · 10 MB max'}</p>
+        <div className="profile-section"><div className="profile-section-head"><h3>Resume</h3><div className="profile-action-group">{profile.resume_path && <button className="outline-btn" onClick={() => void downloadResume()} disabled={downloadingResume}><Download size={15} />{downloadingResume ? 'Opening…' : 'View / download'}</button>}<label className="outline-btn upload-label"><Upload size={15} />{uploading ? 'Uploading…' : profile.resume_path ? 'Replace resume' : 'Upload CV'}<input type="file" accept=".pdf,.docx" disabled={uploading} onChange={(e) => void upload(e.target.files?.[0])} hidden /></label></div></div><p className="muted">{profile.resume_path ? 'Resume stored securely. The temporary view link expires after five minutes.' : 'PDF or DOCX · 10 MB max'}</p>
           {uploading && <progress max="100" value={documentProgress} aria-label="Upload progress" />}
           {profile.resume_text && <><h3 className="resume-insights-title">Extracted resume text</h3><pre className="resume-extract">{profile.resume_text.slice(0, 900)}{profile.resume_text.length > 900 ? '…' : ''}</pre></>}
         </div>
         <div className="profile-section"><div className="profile-section-head"><h3>Supporting documents</h3><label className="outline-btn upload-label"><Upload size={15} />Add documents<input type="file" multiple accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.txt" disabled={uploading} onChange={(e) => void uploadDocuments(e.target.files)} hidden /></label></div>{uploading && <progress max="100" value={documentProgress} aria-label="Document upload progress" />}{profile.documents?.map((document) => <div className="profile-application" key={document.id}><span>{document.filename}</span><button className="text-link" onClick={() => void downloadDocument(document)}>Download</button><button className="text-link" onClick={() => void deleteDocument(document)}>Delete</button></div>)}{!profile.documents?.length && <p className="muted">No supporting documents uploaded.</p>}</div>
-        <div className="profile-section"><h3>Application history</h3>{applications.length ? applications.map((a) => <div className="profile-application" key={a.id}><span>{a.job.title}</span><span className={`stage-badge stage-${a.status.toLowerCase()}`}>{a.status}</span></div>) : <p className="muted">No applications on record yet.</p>}</div>
+        <div className="profile-section"><h3>Application history</h3>{applications.length ? applications.map((a) => <div className="candidate-application-history" key={a.id}><div className="profile-application"><span><b>{a.job.title}</b><small>Applied {formatDate(a.applied_at)}</small></span><span className={`stage-badge stage-${a.status.toLowerCase()}`}>{applicationStageLabel(a.status)}</span></div>{a.latest_screening && <p className="candidate-application-note">Latest match: {a.latest_screening.score}% · {a.latest_screening.recommendation}</p>}{a.notes && <p className="candidate-application-note">Recruiter note: {a.notes}</p>}{a.status_history?.length ? <div className="candidate-history-events">{a.status_history.map((event) => <span key={`${event.id ?? event.status}-${event.changed_at}`}>{applicationStageLabel(event.status)} · {formatDate(event.changed_at)}</span>)}</div> : null}</div>) : <p className="muted">No applications on record yet.</p>}</div>
         <div className="modal-actions"><button className="outline-btn danger-btn" onClick={() => void deleteCandidate()}>Delete candidate</button></div>
       </div>
     </div>
@@ -197,9 +223,17 @@ export function CandidateDialog({ candidate, applications, onClose, onNotice, on
 export function JobDialog({ job: initialJob, onClose, onReload, onNotice }: { job: Job; onClose: () => void; onReload: () => Promise<void>; onNotice: (message: string) => void }) {
   const [job, setJob] = useState(initialJob)
   const [applicants, setApplicants] = useState<Application[]>([])
+  const [loadingApplicants, setLoadingApplicants] = useState(true)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
-  useEffect(() => { jobService.get(job.id).then((r) => setApplicants(r.data.applicants)).catch(() => setApplicants([])) }, [job.id])
+  useEffect(() => {
+    let active = true
+    jobService.get(job.id)
+      .then(({ data }) => { if (active) setApplicants(data.applicants ?? []) })
+      .catch((error) => { if (active) onNotice(friendlyError(error)) })
+      .finally(() => { if (active) setLoadingApplicants(false) })
+    return () => { active = false }
+  }, [job.id, onNotice])
   const saveJob = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -208,6 +242,7 @@ export function JobDialog({ job: initialJob, onClose, onReload, onNotice }: { jo
       location: String(form.get('location') || '').trim(), type: String(form.get('type') || '').trim(),
       description: String(form.get('description') || '').trim(), status: String(form.get('status') || ''),
       experience_min: Number(form.get('experience_min') || 0),
+      vacancies: Number(form.get('vacancies') || 1),
       skills: String(form.get('skills') || '').split(',').map((skill) => skill.trim()).filter(Boolean),
       qualifications: String(form.get('qualifications') || '').trim(),
     }
@@ -220,6 +255,16 @@ export function JobDialog({ job: initialJob, onClose, onReload, onNotice }: { jo
     try { await jobService.delete(job.id); onNotice('Job and associated applications deleted.'); onClose(); await onReload() }
     catch (e) { onNotice(friendlyError(e)) }
   }
+  const deactivateJob = async () => {
+    if (job.status === 'Closed' || !window.confirm(`Deactivate "${job.title}"? You can reopen it later by changing its status.`)) return
+    setSaving(true)
+    try {
+      const result = await jobService.update(job.id, { status: 'Closed' })
+      setJob({ ...job, ...result.data })
+      onNotice('Job opening deactivated.')
+      await onReload()
+    } catch (e) { onNotice(friendlyError(e)) } finally { setSaving(false) }
+  }
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card candidate-modal" onClick={(e) => e.stopPropagation()}>
@@ -228,15 +273,15 @@ export function JobDialog({ job: initialJob, onClose, onReload, onNotice }: { jo
         {editing && <form className="form-grid profile-edit-form" onSubmit={(e) => void saveJob(e)}>
           <label>Job title<input name="title" defaultValue={job.title} required /></label><label>Department<input name="department" defaultValue={job.department} /></label>
           <label>Location<input name="location" defaultValue={job.location} /></label><label>Employment type<select name="type" defaultValue={job.type}><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Internship</option></select></label>
-          <label>Minimum experience<input name="experience_min" type="number" min="0" step="0.5" defaultValue={job.experience_min} /></label><label>Status<select name="status" defaultValue={job.status}><option>Open</option><option>On hold</option><option>Closed</option></select></label>
+          <label>Minimum experience<input name="experience_min" type="number" min="0" step="0.5" defaultValue={job.experience_min} /></label><label>Number of vacancies<input name="vacancies" type="number" min="1" step="1" defaultValue={job.vacancies} required /></label><label>Status<select name="status" defaultValue={job.status}><option>Open</option><option>On hold</option><option>Closed</option></select></label>
           <label className="form-wide">Required skills<input name="skills" defaultValue={job.skills.join(', ')} /></label><label className="form-wide">Qualifications<textarea name="qualifications" rows={2} defaultValue={job.qualifications || ''} /></label><label className="form-wide">Description<textarea name="description" rows={3} defaultValue={job.description} /></label>
           <div className="form-wide modal-actions"><button className="primary-btn" disabled={saving}>{saving && <LoaderCircle size={15} className="spin" />}Save changes</button></div>
         </form>}
         <div className="job-detail-description">{job.description || 'No job description added.'}</div>
         <div className="profile-section"><h3>Required skills</h3><SkillPills skills={job.skills} /></div>
-        <div className="profile-section"><h3>Qualifications</h3><p>{job.qualifications || 'No qualifications specified.'}</p><p>{job.experience_min}+ years experience · {job.status}</p></div>
-        <div className="profile-section"><h3>Applicants ({applicants.length})</h3>{applicants.map((a) => <div className="profile-application" key={a.id}><span>{a.candidate.name}</span><span className={`stage-badge stage-${a.status.toLowerCase()}`}>{a.status}</span></div>)}{!applicants.length && <p className="muted">No applicants yet.</p>}</div>
-        <div className="modal-actions"><button className="outline-btn danger-btn" onClick={() => void deleteJob()}>Delete job</button></div>
+        <div className="profile-section"><h3>Qualifications</h3><p>{job.qualifications || 'No qualifications specified.'}</p><p>{job.experience_min}+ years experience · {job.vacancies} {job.vacancies === 1 ? 'vacancy' : 'vacancies'} · {job.status}</p><p>Created {formatDate(job.created_at)}</p></div>
+        <div className="profile-section"><h3>Applicants ({applicants.length})</h3>{loadingApplicants ? <p className="muted">Loading applicants…</p> : applicants.map((a) => <div className="profile-application job-applicant-row" key={a.id}><span><b>{a.candidate.name}</b><small>{a.candidate.email || 'No email recorded'} · Applied {formatDate(a.applied_at)}</small></span><span className={`stage-badge stage-${a.status.toLowerCase()}`}>{applicationStageLabel(a.status)}</span>{a.latest_screening && <span className="match-pill">{a.latest_screening.score}% match</span>}</div>)}{!loadingApplicants && !applicants.length && <p className="muted">No applicants yet.</p>}</div>
+        <div className="modal-actions">{job.status !== 'Closed' && <button className="outline-btn" disabled={saving} onClick={() => void deactivateJob()}>Deactivate opening</button>}<button className="outline-btn danger-btn" onClick={() => void deleteJob()}>Delete job</button></div>
       </div>
     </div>
   )

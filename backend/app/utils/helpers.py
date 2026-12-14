@@ -53,7 +53,7 @@ def candidate_json(c: Candidate) -> dict[str, Any]:
 
 
 def job_json(j: Job) -> dict[str, Any]:
-    data = serialize(j, ["id", "title", "department", "location", "type", "description", "skills", "qualifications", "experience_min", "status", "created_at"])
+    data = serialize(j, ["id", "title", "department", "location", "type", "description", "skills", "qualifications", "experience_min", "vacancies", "status", "created_at"])
     data["applicant_count"] = sum(1 for app in j.applications if DEMO_MODE or not app.is_demo)
     return data
 

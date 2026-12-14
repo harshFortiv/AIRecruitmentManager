@@ -56,3 +56,32 @@ def test_screening_failure_has_no_success_shaped_result(headers, monkeypatch):
     )
     assert response.status_code == 503
     assert len(client.get("/api/candidates", headers=headers).json()) == before
+
+
+def test_ai_screening_cannot_return_a_rejection_recommendation(headers, monkeypatch):
+    job = create_job(headers)
+    before = len(client.get("/api/candidates", headers=headers).json())
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-used-by-mock")
+    monkeypatch.setattr(
+        gemini_client,
+        "gemini_json",
+        lambda _prompt: {
+            "score": 12,
+            "matched_skills": [],
+            "missing_skills": ["Python", "FastAPI", "SQL"],
+            "experience_summary": "No experience was stated.",
+            "recommendation": "Reject this candidate.",
+            "explanation": "No listed skills were evidenced.",
+        },
+    )
+
+    response = client.post(
+        f"/api/jobs/{job['id']}/screen-resumes",
+        headers=headers,
+        data={"consent_to_gemini": "true"},
+        files=[("files", ("candidate.docx", docx_bytes("Candidate\nResume content"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))],
+    )
+
+    assert response.status_code == 502
+    assert "non-compliant" in response.json()["detail"]
+    assert len(client.get("/api/candidates", headers=headers).json()) == before

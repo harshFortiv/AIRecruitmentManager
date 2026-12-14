@@ -8,21 +8,76 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from ..ai.cv_parser import extract_resume, extract_resume_profile
 from ..ai.gemini_client import screen_resume_text
+from ..core.authorization import require_recruiter
 from ..core.config import DEMO_MODE, UPLOAD_DIR
 from ..core.dependencies import current_user
 from ..database.connection import get_db
 from ..models.entities import Application, ApplicationStatusEvent, Candidate, Job, ScreeningResult
-from ..schemas.contracts import ScreeningRequest
-from ..services.screening_service import screen_application as screen_application_record
+from ..schemas.contracts import ScreeningMatchOutput, ScreeningRequest
+from ..services.screening_service import (
+    list_job_matches,
+    match_job_candidates,
+    screen_application as screen_application_record,
+    screening_match_json,
+)
 from ..utils.helpers import application_json, parse_text, serialize, visible_record, visible_records
-router = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
-@router.post("/applications/{application_id}/screen")
+router = APIRouter(prefix="/api", dependencies=[Depends(current_user)], tags=["Resume Screening"])
+
+
+@router.post("/applications/{application_id}/screen", dependencies=[Depends(require_recruiter)])
 def screen_application(application_id: int, payload: ScreeningRequest, db: Session = Depends(get_db)):
     record = screen_application_record(db, application_id, payload)
-    return serialize(record, ["id", "application_id", "score", "matched_skills", "missing_skills", "explanation", "experience_summary", "recommendation", "created_at"])
+    result = serialize(record, [
+        "id", "application_id", "score", "matched_skills", "missing_skills",
+        "explanation", "experience_summary", "resume_summary", "education_summary",
+        "score_breakdown", "recommendation", "created_at",
+    ])
+    result["score_breakdown"] = json.loads(record.score_breakdown or "{}")
+    return result
 
 
-@router.post("/jobs/{job_id}/screen-resumes")
+@router.post(
+    "/jobs/{job_id}/match-candidates",
+    dependencies=[Depends(require_recruiter)],
+    response_model=list[ScreeningMatchOutput],
+    summary="Match applicants against a job",
+    description=(
+        "Scores existing applicants using stored resume/profile evidence. "
+        "Identical inputs reuse the previous saved result."
+    ),
+)
+def match_candidates_for_job(job_id: int, db: Session = Depends(get_db)):
+    return [
+        screening_match_json(application, result)
+        for application, result in match_job_candidates(db, job_id)
+    ]
+
+
+@router.post(
+    "/jobs/{job_id}/candidates/{candidate_id}/match",
+    dependencies=[Depends(require_recruiter)],
+    response_model=ScreeningMatchOutput,
+    summary="Match one applicant against a job",
+)
+def match_candidate_for_job(job_id: int, candidate_id: int, db: Session = Depends(get_db)):
+    result = match_job_candidates(db, job_id, candidate_id)
+    application, screening = result[0]
+    return screening_match_json(application, screening)
+
+
+@router.get(
+    "/jobs/{job_id}/matches",
+    response_model=list[ScreeningMatchOutput],
+    summary="List saved job screening results",
+)
+def get_job_matches(job_id: int, db: Session = Depends(get_db)):
+    return [
+        screening_match_json(application, result)
+        for application, result in list_job_matches(db, job_id)
+    ]
+
+
+@router.post("/jobs/{job_id}/screen-resumes", dependencies=[Depends(require_recruiter)])
 async def screen_uploaded_resumes(
     job_id: int,
     files: list[UploadFile] = File(...),
@@ -85,6 +140,8 @@ async def screen_uploaded_resumes(
                 missing_skills=json.dumps(screening.missing_skills),
                 explanation=screening.explanation,
                 experience_summary=screening.experience_summary,
+                resume_summary=" ".join(resume_text.split())[:500],
+                education_summary=profile["education"],
                 recommendation=screening.recommendation,
             ))
             created_applications.append(application)
@@ -100,13 +157,11 @@ async def screen_uploaded_resumes(
 
 @router.get("/screenings")
 def list_screenings(db: Session = Depends(get_db)):
-    rows = db.query(ScreeningResult).join(Application).filter(
-        *([] if DEMO_MODE else [Application.is_demo.is_(False)])
-    ).order_by(ScreeningResult.created_at.desc()).all()
-    output = []
-    for row in rows:
-        data = serialize(row, ["id", "application_id", "score", "matched_skills", "missing_skills", "explanation", "experience_summary", "recommendation", "created_at"])
-        data["candidate"] = row.application.candidate.name
-        data["job"] = row.application.job.title
-        output.append(data)
-    return output
+    query = db.query(ScreeningResult).join(Application).join(Candidate)
+    if not DEMO_MODE:
+        query = query.filter(
+            Application.is_demo.is_(False),
+            Candidate.is_demo.is_(False),
+        )
+    rows = query.order_by(ScreeningResult.created_at.desc()).all()
+    return [screening_match_json(row.application, row) for row in rows]

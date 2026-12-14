@@ -23,7 +23,7 @@ An internal applicant-tracking and recruitment workspace for managing jobs, cand
 
 ## Overview
 
-The system provides a central workspace for recruiters to maintain job openings and candidate records, connect candidates to jobs through applications, follow application stages, store interview feedback, and prepare candidate communications. A React single-page application communicates with a FastAPI REST API. The API uses SQLAlchemy to persist structured records in SQLite and stores uploaded candidate files in a local upload directory or a Docker volume.
+The system provides a central workspace for recruiters to maintain job openings and candidate records, connect candidates to jobs through applications, follow application stages, store interview feedback, and prepare candidate communications. A React single-page application communicates with a FastAPI REST API. SQLAlchemy persists records in SQLite for local development or PostgreSQL when configured. Resume files use private Supabase Storage when configured, with the existing restricted local upload fallback.
 
 Gemini is an optional external AI provider used for selected tasks: extracting structured candidate information from resume text, comparing a resume with a job's requirements, generating interview questions, generating email draft content, and answering general recruitment prompts. Resume parsing itself is local for supported PDF and DOCX files. A recruiter must explicitly consent before a resume is sent to Gemini for screening.
 
@@ -33,12 +33,12 @@ Gemini is an optional external AI provider used for selected tasks: extracting s
 |---|---|
 | Recruiter access | First-run workspace setup, login, bearer-token authentication, current-user endpoint |
 | Dashboard | Database-backed counts and recruitment pipeline overview |
-| Jobs | Create, list/search, view, update, and delete job records |
+| Jobs | Create, list/search, view, update, deactivate, and delete job openings with skills, experience, vacancies, and status |
 | Candidates | Create, search, view, update, and delete candidate profiles |
 | Resume handling | Upload PDF/DOCX, extract text locally, parse profile fields, review/edit details, store the source file |
 | Candidate documents | Upload, download, and delete supporting candidate documents |
 | Applications | Associate a candidate with a job, track status and notes, view/update/delete applications, preserve status history |
-| AI screening | Compare resume evidence with selected job requirements; persist score, matched/missing skills, explanation, and recommendation |
+| AI screening | Explainable weighted matching for saved applicants plus consent-based Gemini resume screening; persist scores, evidence, and explanations |
 | Interviews | Schedule and update interviews; save interviewer feedback and recommendation |
 | Interview questions | Maintain a question bank and generate job-specific questions with Gemini |
 | Email workspace | Maintain reusable templates and create/edit/delete drafts; external delivery is not configured |
@@ -59,8 +59,8 @@ Gemini is an optional external AI provider used for selected tasks: extracting s
 | Backend API | FastAPI | REST endpoints, request handling, validation integration, and OpenAPI docs |
 | Backend language | Python 3.11+ (Docker image uses Python 3.12) | Server-side application logic |
 | Data validation | Pydantic 2 | Typed request/response contracts |
-| ORM/database | SQLAlchemy 2 + SQLite | Relational persistence and entity relationships |
-| Authentication | PyJWT + PBKDF2-HMAC-SHA256 | Signed bearer tokens and salted password hashing |
+| ORM/database | SQLAlchemy 2 + SQLite/PostgreSQL | Relational persistence and entity relationships |
+| Authentication | Custom FastAPI auth, PyJWT + PBKDF2-HMAC-SHA256 | App-issued bearer tokens, API-enforced roles, and salted password hashing; Supabase Auth is not used |
 | Resume extraction | PyMuPDF + python-docx | Local PDF and DOCX text extraction |
 | AI provider | Google Gemini via HTTPX | Optional structured AI outputs for screening and content generation |
 | Runtime/config | python-dotenv, Uvicorn | Environment configuration and ASGI server |
@@ -82,8 +82,8 @@ flowchart TB
       AI[AI and document modules\nResume parser · Prompt builders · Gemini client]
       Auth[Auth/config utilities\nJWT · Password hashing · CORS]
     end
-    DB[(SQLite database\nSQLAlchemy models)]
-    Files[(Upload directory\nResume and candidate documents)]
+    DB[(SQLite or PostgreSQL\nSQLAlchemy models)]
+    Files[(Private Supabase Storage\nor restricted local upload directory)]
     Gemini[Google Gemini API\nOptional external service]
     Recruiter --> UI --> ApiClient -->|HTTP / JSON / multipart| Routers
     Routers --> Auth
@@ -99,7 +99,7 @@ flowchart TB
 
 1. The recruiter uses the React workspace.
 2. The Axios client sends requests to the FastAPI `/api` routes and attaches the JWT stored in browser local storage when present.
-3. Protected routers validate the bearer token and resolve the current user.
+3. Protected routers validate the bearer token, resolve the current database user, and enforce Admin/Recruiter/Viewer permissions.
 4. Routes validate input and delegate recruitment operations to service functions or AI/document helpers.
 5. SQLAlchemy reads/writes the SQLite database; uploaded documents are written to the configured upload directory.
 6. Selected AI tasks call Gemini. The API validates the returned structure before persisting AI screening output or returning generated content.
@@ -178,7 +178,9 @@ erDiagram
       text skills
       text qualifications
       float experience_min
+      int vacancies
       string status
+      datetime created_at
     }
     APPLICATION {
       int id PK
@@ -310,7 +312,7 @@ Copy-Item backend\.env.example .env
 notepad .env
 ```
 
-Set a strong unique `JWT_SECRET`. Add `GEMINI_API_KEY` only if you intend to use Gemini features. Keep `.env` out of source control.
+Set a unique `JWT_SECRET` of at least 32 characters. Add `GEMINI_API_KEY` only if you intend to use Gemini features. Keep `.env` out of source control.
 
 ### 3. Start the backend
 
@@ -320,7 +322,7 @@ From the repository root:
 uvicorn backend.app.main:app --reload
 ```
 
-The API is available at `http://localhost:8000`. Interactive API documentation is at `http://localhost:8000/docs`. The backend initialises the SQLite database and upload directory when it starts.
+The API is available at `http://localhost:8000`. Interactive API documentation is at `http://localhost:8000/docs`. At startup, the backend runs a `SELECT 1` connectivity check before database initialization. The database status endpoint is `http://localhost:8000/api/health/database`.
 
 ### 4. Start the frontend
 
@@ -336,14 +338,16 @@ Open the Vite URL printed in the terminal (normally `http://localhost:5173`). Th
 
 ### 5. First login
 
-On a new database, use the sign-in page's first-run setup flow to create the initial recruiter/admin account. Do not rely on demo credentials for a real environment.
+On a new database, use the sign-in page's first-run setup flow to create the initial admin account on a trusted network before exposing the service. Do not rely on demo credentials for a real environment.
+
+The sign-in page uses the backend's `/api/auth/setup` and `/api/auth/login` endpoints. `/api/auth/register` is available only when `PUBLIC_REGISTRATION_ENABLED=true`; leave it disabled for an internal deployment. Login returns a Fortiv-issued HS256 JWT; the frontend stores it and sends it as `Authorization: Bearer <token>`. Supabase credentials are used for PostgreSQL and private resume Storage, not login. Tokens created before audience validation was introduced do not contain the new audience claim; deployers must have users sign in again after upgrading.
 
 ## Run with Docker Compose
 
 Docker runs locally; publishing an image to Docker Hub is not required.
 
 1. Install and start Docker Desktop.
-2. From the project root, create `.env` using the configuration section below. At minimum, replace the default JWT secret.
+2. From the project root, create `.env` using the configuration section below. Set a strong `JWT_SECRET`; Compose refuses to start without one.
 3. Build and start the services:
 
 ```powershell
@@ -363,7 +367,7 @@ docker compose logs -f backend
    - Backend API: `http://localhost:8000`
    - API docs: `http://localhost:8000/docs`
 
-Stop the services with `docker compose down`. Named volumes `fortiv-data` and `fortiv-uploads` retain the SQLite database and uploaded files when containers are recreated. `docker compose down -v` removes those volumes and therefore deletes persisted data; use it only when you intentionally want to reset the local deployment.
+Stop the services with `docker compose down`. Named volumes `fortiv-data` and `fortiv-uploads` retain the default SQLite database and local uploaded files when containers are recreated. When `DATABASE_URL` points to PostgreSQL, the database resides in PostgreSQL instead of the `fortiv-data` volume. `docker compose down -v` removes those volumes and therefore deletes persisted data; use it only when you intentionally want to reset the local deployment.
 
 ### Docker deployment flow
 
@@ -383,15 +387,31 @@ flowchart TD
 
 ## Configuration
 
-The application reads environment variables through `backend/app/core/config.py` and `python-dotenv`.
+The application loads the repository-root `.env` through `backend/app/core/config.py`. Existing process environment variables take precedence over `.env`. Docker Compose passes `DATABASE_URL` through when set, and otherwise uses its persistent local SQLite volume.
 
 | Variable | Purpose | Default / example |
 |---|---|---|
-| `JWT_SECRET` | Secret used to sign access tokens; set a long random value | `change-this-secret-before-deployment` in code; Compose has a placeholder fallback |
+| `JWT_SECRET` | Required signing secret; use a random value of at least 32 characters and the same value across backend instances | No default; required by Compose |
+| `ALGORITHM` | JWT signing algorithm; only HS256 is accepted | `HS256` |
+| `JWT_AUDIENCE` | Required JWT audience checked by protected APIs | `fortiv-recruitment-api` |
+| `AUTH_LOGIN_MAX_ATTEMPTS` | Failed attempts per normalized email in the time window | `5` |
+| `AUTH_LOGIN_IP_MAX_ATTEMPTS` | Failed attempts per source IP in the time window | `30` |
+| `AUTH_LOGIN_WINDOW_SECONDS` | Attempt aggregation window | `300` |
+| `AUTH_LOGIN_BLOCK_SECONDS` | Temporary throttle duration after reaching a limit | `60` |
 | `GEMINI_API_KEY` | Enables calls to Google Gemini | Empty (AI calls requiring Gemini will not work) |
-| `DATABASE_URL` | SQLAlchemy database connection URL | `sqlite:///./fortiv.db` locally; Compose uses `/app/data/fortiv.db` |
+| `GEMINI_TIMEOUT_SECONDS` | Maximum wait for a Gemini HTTP request | `60` |
+| `DATABASE_URL` | SQLAlchemy database connection URL | `sqlite:///./fortiv.db`; PostgreSQL URLs are supported. Supabase Session Pooler connections require `sslmode=require` and use Psycopg 3. |
 | `UPLOAD_DIR` | Directory for uploaded resumes and supporting files | `uploads` locally; `/app/uploads` in Compose |
-| `DEMO_SEED` | Enables sample/demo data on startup | `false` unless explicitly set to `true` |
+| `DEMO_MODE` | Enables sample/demo records on startup; legacy `DEMO_SEED` is also accepted | `false` |
+| `DEMO_ADMIN_PASSWORD` | Optional password for the demo admin account when demo mode is enabled | Empty; no built-in demo password |
+| `PUBLIC_REGISTRATION_ENABLED` | Enables public recruiter account registration | `false` |
+| `SUPABASE_URL` | Supabase project URL for resume Storage | Empty |
+| `SUPABASE_SERVICE_ROLE_KEY` | Backend-only Storage credential; never expose to the frontend | Empty |
+| `SUPABASE_RESUME_BUCKET` | Private Storage bucket for resumes | `candidate-resumes` |
+| `SCREENING_WEIGHT_SKILLS` | Local job-match weight for required skills | `0.50` |
+| `SCREENING_WEIGHT_EXPERIENCE` | Local job-match weight for experience | `0.25` |
+| `SCREENING_WEIGHT_EDUCATION` | Local job-match weight for education | `0.10` |
+| `SCREENING_WEIGHT_DESCRIPTION` | Local job-match weight for description relevance | `0.15` |
 | `CORS_ORIGINS` | Comma-separated browser origins permitted by FastAPI CORS | Local Vite origins; Compose includes localhost UI origins |
 | `VITE_API_URL` | Frontend API base URL, supplied at Vite build time | `http://localhost:8000/api` |
 
@@ -403,26 +423,48 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 Paste the generated value into `.env`. Never commit real secrets.
 
+For Supabase PostgreSQL, copy the **Session Pooler** connection parameters from the Supabase dashboard into the root `.env` `DATABASE_URL`. Use the pooler-provided username and database password; URL-encode special characters in the password. The backend checks connectivity with `SELECT 1` and reports authentication failures without logging the connection string or secrets.
+
+For PostgreSQL, startup validates that an existing application schema contains the mapped tables and columns and does not apply automatic schema changes to it. A completely empty PostgreSQL database is initialized from the current SQLAlchemy metadata; changes to an existing PostgreSQL schema should be applied through a reviewed migration. SQLite development databases continue to initialize and receive legacy-column compatibility updates automatically.
+
+For an existing PostgreSQL database, apply [20261214_add_job_vacancies.sql](./backend/migrations/20261214_add_job_vacancies.sql) in the Supabase SQL Editor before deploying this version. It adds `jobs.vacancies` as an integer defaulting to `1`; existing job records are retained. The migration is safe to run more than once. Existing SQLite databases add the column during normal initialization.
+
+For an existing PostgreSQL database, also apply [20261214_add_screening_details.sql](./backend/migrations/20261214_add_screening_details.sql) before deploying this version. It adds screening summaries, score breakdowns, and cache fingerprints without deleting or rewriting existing screening results. Existing SQLite databases add these columns during normal initialization.
+
 ## API overview
 
-All application endpoints are mounted under `/api`. Resource endpoints other than the public setup/login routes require a valid bearer token.
+All application endpoints are mounted under `/api`. Resource endpoints other than the public setup/login routes require a valid bearer token. Admin and Recruiter can write recruitment data; Viewer endpoints are read-only and do not permit resume/document downloads. Only Admin can use `/api/users`.
 
 | Resource | Main routes | Purpose |
 |---|---|---|
 | Authentication | `GET /auth/setup-status`, `POST /auth/setup`, `POST /auth/login`, `GET /auth/me` | First-run setup, login, current recruiter |
+| User roles | `GET/POST /users`, `PATCH /users/{id}/role` | Admin-only user listing, creation, and role assignment |
 | Dashboard | `GET /dashboard` | Summary metrics and pipeline data |
 | Candidates | `GET/POST /candidates`, `GET/PATCH/DELETE /candidates/{id}` | Candidate records and search |
 | Resume | `POST /candidates/parse-resume`, `POST /candidates/from-resume`, `POST /candidates/{id}/resume` | Parse and store resumes |
 | Candidate documents | Candidate document upload/download/delete routes | Supporting files |
-| Jobs | `GET/POST /jobs`, `GET/PATCH/DELETE /jobs/{id}` | Job opening management |
+| Jobs | `GET/POST /jobs`, `GET/PATCH/DELETE /jobs/{id}` | Search and manage openings; set `status` to `Closed` to deactivate and `Open` to reactivate |
 | Applications | `GET/POST /applications`, `GET/PATCH/DELETE /applications/{id}` | Job applications and status tracking |
-| Screening | `GET /screenings`, job resume screening route | AI-assisted job/resume comparison |
+| Screening | `GET /screenings`, `GET /jobs/{id}/matches`, `POST /jobs/{id}/match-candidates`, `POST /jobs/{id}/candidates/{candidate_id}/match` | List saved matches, match all applicants for a job, or match one applicant |
+| Gemini screening | `POST /jobs/{id}/screen-resumes`, `POST /applications/{id}/screen` | Consent-based screening of uploaded or saved resume text |
 | Questions | `/questions` CRUD and batch routes; job question generation route | Interview question bank and generation |
 | Interviews | `/interviews` CRUD and feedback route | Interview scheduling and evaluation |
 | Email workspace | `/email-templates`, `/email-drafts` | Templates and editable drafts; no delivery |
 | AI assistant | `POST /ai/ask` | Recruitment queries and selected AI generation |
 
 For exact request/response schemas and complete route documentation, run the backend and open `http://localhost:8000/docs`.
+
+### Resume screening workflow and scoring
+
+1. Select an existing job opening and run **Match existing applicants**. Matching is limited to candidates already associated with that job through an application.
+2. The backend compares the saved candidate profile/resume with the job’s required skills, minimum experience, education requirements, and description. Results are saved against the application and include score components, evidence summaries, missing/not-evidenced skills, and an explanation.
+3. Sort by score, open **Screening details**, and select candidates for comparison. Matching uses the stored information locally; it does not transmit existing candidate data to Gemini.
+4. Recruiters make the final decision using the explicit **Shortlist** or **Reject** controls. A score or recommendation never changes an application stage automatically.
+5. To screen newly uploaded resumes with Gemini, choose the job, upload PDF/DOCX files, and check the consent box. This separate flow requires `GEMINI_API_KEY`.
+
+The local match score is a weighted average on a 0–100 scale. Defaults are skills **50%**, experience **25%**, education **10%**, and job-description relevance **15%**. Configure them with `SCREENING_WEIGHT_SKILLS`, `SCREENING_WEIGHT_EXPERIENCE`, `SCREENING_WEIGHT_EDUCATION`, and `SCREENING_WEIGHT_DESCRIPTION`. Weights for unavailable or inapplicable evidence are excluded and the remaining weights are normalized. Missing information is reported as unavailable; if no component can be assessed, the result is 0 with an **Insufficient information** explanation, not a rejection. Skills absent from the source are described as **not evidenced**, not confirmed absent. The text matcher filters protected-characteristic terms and does not use a candidate’s name, email, or location to score.
+
+Repeated matching reuses a saved result when the candidate evidence, job requirements, and weights have not changed. Results are recalculated and a new timestamped record is stored when those inputs change. The configurable default weights are listed in `backend/.env.example`.
 
 ## Testing
 
@@ -439,20 +481,48 @@ cd frontend
 npm run build
 ```
 
+Run the opt-in provider tests only when the corresponding environment credentials are configured. Supabase Storage tests create uniquely named temporary objects and remove them in `finally`; Gemini connectivity sends a minimal non-candidate prompt. Do not set these flags in routine CI unless the runner is authorized to call the real services:
+
+```powershell
+$env:RUN_SUPABASE_INTEGRATION_TESTS = "true"
+$env:RUN_GEMINI_INTEGRATION_TESTS = "true"
+.\.venv\Scripts\python.exe -m pytest backend\tests\test_external_integrations.py -q
+```
+
+Gemini timeout/provider-failure handling is also covered by mocked tests and does not require credentials.
+
 ## Security, privacy, and operational notes
 
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes; plaintext passwords are not stored.
-- Login returns a signed JWT bearer token with a 12-hour expiry. The frontend stores it in browser `localStorage` and attaches it to API requests.
-- Protected resource routers use the current-user dependency. Review authorization roles and permissions before introducing additional user roles or exposing the system outside a trusted internal environment.
+- Passwords are checked against salted PBKDF2-HMAC-SHA256 hashes. Login issues a JWT signed with `JWT_SECRET` using HS256, with a Fortiv issuer, configured audience, subject, and 12-hour expiry. Protected APIs verify the signature, algorithm, issuer, audience, expiry, and current database user on each request.
+- Authentication is application-managed; Supabase Auth is not used. Protected resource routers use HTTP Bearer authentication, exposed in OpenAPI/Swagger. The frontend stores the app JWT in browser `localStorage` and attaches it to API requests. This remains vulnerable to token theft through a successful XSS attack; use a strict Content Security Policy, avoid unsafe HTML/script injection, and keep dependencies current. A secure HttpOnly cookie migration should be designed end-to-end with CSRF protection rather than partially enabled.
+- Roles are enforced by backend dependencies: Admin manages users and all recruitment resources; Recruiter manages recruitment resources; Viewer can read workspace data but cannot mutate it or download resume/supporting-document files. Admin user endpoints never return password hashes. Existing accounts keep their role values; role checks normalize case.
+- Login failures are throttled by normalized email and source IP. Defaults are 5 email attempts and 30 IP attempts in 300 seconds, followed by a 60-second temporary block. The limiter is in-memory and per API process; use a shared store or edge/API-gateway rate limiting before scaling to multiple workers or replicas.
+- Public recruiter registration is disabled by default. Enable `PUBLIC_REGISTRATION_ENABLED` only when self-service signup is deliberately allowed; all accounts currently share access to the single workspace.
+- The application has one shared Fortiv workspace: candidate/job/application records have no organization or workspace ownership column. PostgreSQL RLS is disabled for the mapped app tables; API permissions apply only when requests go through FastAPI. Anyone with database credentials can access the shared database, so keep credentials server-side and restrict network/database access.
 - Resume and document files may contain personal data. Restrict access to the upload directory/volumes, protect backups, and define retention/deletion practices before production use.
 - PDF/DOCX parsing is local. AI screening sends resume text and job requirement data to Gemini only after the recruiter confirms consent in the screening request.
+- Saved-applicant matching uses a deterministic weighted evidence rubric; its score and component notes are review aids, not an automated employment decision.
 - Resume content is treated as untrusted input in the screening prompt. The model response is validated against the expected schema and job skill list before it is stored.
 - Ask AI does not automatically send candidate profiles or resume contents to Gemini for ordinary database-backed lookup. Selected general prompts and generation tasks may call Gemini.
 - Email drafts are stored, but SMTP/provider delivery is not configured. The UI/API must not be interpreted as having sent an email.
 - Replace the development JWT secret, use HTTPS/reverse proxy controls for deployment, restrict CORS to trusted origins, and establish database/upload backups.
-- Demo data is opt-in. Demo-mode sample credentials are for local development only and must never be used in production.
+- Demo data is opt-in. No demo password is built into the source; set `DEMO_ADMIN_PASSWORD` explicitly if a demo admin login is required.
 
 
+<<<<<<< HEAD
+=======
+The system remains an internal recruitment tracker with recruiter-driven data entry and document upload. The following are not implemented:
+
+- Automatic monitoring or synchronisation of a Fortiv mailbox/inbox.
+- Automatic ingestion of email attachments or candidate enquiries from email.
+- Sending email through SMTP, Gmail, Microsoft 365, or another provider.
+- Background job queues or asynchronous AI processing.
+- A dedicated multi-tenant organisation/workspace model or per-record ownership.
+- User deactivation/password reset, role-management UI, audit logging, and enterprise deployment controls.
+
+SQLite is the default for local and Compose development; PostgreSQL/Supabase can be configured through `DATABASE_URL`. This is a shared-workspace model, not multi-tenant isolation. For internet-facing use, add a reviewed session strategy, distributed rate limiting, operational monitoring, audit controls, and a tenant boundary only if product requirements call for one.
+>>>>>>> 180b940 (Complete recruitment workflow and improve security)
 
 ## Further documentation
 

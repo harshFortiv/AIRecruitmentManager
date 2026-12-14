@@ -33,7 +33,7 @@ def answer_recruitment_query(payload: AIInput, db: Session):
     if "pipeline" in lowered or "hiring statistic" in lowered:
         counts = {
             status: visible_records(db, Application).filter(Application.status == status).count()
-            for status in ["New", "Review", "Screening", "Shortlisted", "Interview", "Offer", "Rejected"]
+            for status in ["New", "Review", "Screening", "Shortlisted", "Interview", "Offer", "Hired", "Rejected"]
         }
         answer = (
             f"Current hiring pipeline: {visible_records(db, Candidate).count()} candidates, "

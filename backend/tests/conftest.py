@@ -12,13 +12,22 @@ test_id = uuid.uuid4().hex
 test_db = Path(tempfile.gettempdir(), f"fortiv_ats_{test_id}.db").as_posix()
 os.environ["DATABASE_URL"] = f"sqlite:///{test_db}"
 os.environ["JWT_SECRET"] = "test-only-signing-secret-that-is-long-enough"
+os.environ["ALGORITHM"] = "HS256"
+os.environ["JWT_AUDIENCE"] = "fortiv-tests"
+os.environ["AUTH_LOGIN_MAX_ATTEMPTS"] = "5"
+os.environ["AUTH_LOGIN_IP_MAX_ATTEMPTS"] = "30"
+os.environ["AUTH_LOGIN_WINDOW_SECONDS"] = "300"
+os.environ["AUTH_LOGIN_BLOCK_SECONDS"] = "2"
 os.environ["UPLOAD_DIR"] = Path(tempfile.gettempdir(), f"fortiv_uploads_{test_id}").as_posix()
 os.environ["DEMO_SEED"] = "false"
+os.environ["PUBLIC_REGISTRATION_ENABLED"] = "false"
 
 from backend.app import main  # noqa: E402
 from backend.app.database.connection import Base  # noqa: E402
+from backend.app.database.init_db import initialize_database  # noqa: E402
 
 app = main.app
+initialize_database()
 client = TestClient(app)
 
 

@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -13,6 +13,14 @@ class SetupInput(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)
+
+
+class UserCreateInput(SetupInput):
+    role: Literal["Admin", "Recruiter", "Viewer"] = "Recruiter"
+
+
+class UserRoleInput(BaseModel):
+    role: Literal["Admin", "Recruiter", "Viewer"]
 
 
 class AIInput(BaseModel):
@@ -72,37 +80,56 @@ class CandidatePatchInput(BaseModel):
 
 class JobInput(BaseModel):
     title: str = Field(min_length=1, max_length=180)
-    department: str = "Engineering"
-    location: str = "Remote"
+    department: str = Field(default="Engineering", max_length=120)
+    location: str = Field(default="Remote", max_length=120)
     type: Literal["Full-time", "Part-time", "Contract", "Internship"] = "Full-time"
     description: str = ""
     skills: list[str] = Field(default_factory=list)
     qualifications: str = ""
-    experience_min: float = Field(default=0, ge=0)
+    experience_min: float = Field(default=0, ge=0, allow_inf_nan=False)
+    vacancies: int = Field(default=1, ge=1)
     status: Literal["Open", "On hold", "Closed"] = "Open"
+
+    @field_validator("title")
+    @classmethod
+    def clean_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Job title is required.")
+        return value
 
 
 class JobPatchInput(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=180)
-    department: str | None = None
-    location: str | None = None
+    department: str | None = Field(default=None, max_length=120)
+    location: str | None = Field(default=None, max_length=120)
     type: Literal["Full-time", "Part-time", "Contract", "Internship"] | None = None
     description: str | None = None
     skills: list[str] | None = None
     qualifications: str | None = None
-    experience_min: float | None = Field(default=None, ge=0)
+    experience_min: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    vacancies: int | None = Field(default=None, ge=1)
     status: Literal["Open", "On hold", "Closed"] | None = None
+
+    @field_validator("title")
+    @classmethod
+    def clean_title(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("Job title is required.")
+        return value
 
 
 class ApplicationInput(BaseModel):
     candidate_id: int
     job_id: int
-    status: Literal["New", "Review", "Screening", "Shortlisted", "Interview", "Offer", "Rejected"] = "New"
+    status: Literal["New", "Review", "Screening", "Shortlisted", "Interview", "Offer", "Hired", "Rejected"] = "New"
     notes: str = ""
 
 
 class ApplicationPatchInput(BaseModel):
-    status: Literal["New", "Review", "Screening", "Shortlisted", "Interview", "Offer", "Rejected"] | None = None
+    status: Literal["New", "Review", "Screening", "Shortlisted", "Interview", "Offer", "Hired", "Rejected"] | None = None
     notes: str | None = None
 
 
@@ -171,6 +198,27 @@ class ScreeningResultInput(BaseModel):
     explanation: str
     experience_summary: str
     recommendation: str
+
+
+class ScreeningMatchOutput(BaseModel):
+    id: int
+    application_id: int
+    candidate_id: int
+    job_id: int
+    candidate: str
+    candidate_title: str
+    job: str
+    application_status: str
+    score: int = Field(ge=0, le=100)
+    matched_skills: list[str]
+    missing_skills: list[str]
+    experience_summary: str
+    education_summary: str
+    resume_summary: str
+    explanation: str
+    score_breakdown: dict[str, Any]
+    recommendation: str
+    created_at: datetime
 
 
 class AIQuestion(BaseModel):

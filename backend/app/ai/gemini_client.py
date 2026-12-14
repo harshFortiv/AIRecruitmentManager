@@ -8,6 +8,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from ..core.config import GEMINI_TIMEOUT_SECONDS
 from ..models.entities import Job
 from ..schemas.contracts import ScreeningResultInput
 from ..utils.helpers import parse_text
@@ -68,7 +69,7 @@ def gemini_json(prompt: str) -> dict[str, Any]:
                     "temperature": 0.2,
                 },
             },
-            timeout=60,
+            timeout=GEMINI_TIMEOUT_SECONDS,
         )
 
         response.raise_for_status()
@@ -170,8 +171,8 @@ def gemini_json(prompt: str) -> dict[str, Any]:
     except (ValueError, json.JSONDecodeError) as exc:
 
         logger.error(
-            "Gemini returned an invalid response: %s",
-            str(exc)
+            "Gemini returned an invalid response (%s).",
+            type(exc).__name__,
         )
 
         raise HTTPException(
@@ -181,8 +182,9 @@ def gemini_json(prompt: str) -> dict[str, Any]:
 
     except Exception as exc:
 
-        logger.exception(
-            "Unexpected error during Gemini processing."
+        logger.error(
+            "Unexpected error during Gemini processing (%s).",
+            type(exc).__name__,
         )
 
         raise HTTPException(
@@ -257,6 +259,8 @@ IMPORTANT RULES:
 7. Provide a fair and evidence-based assessment.
 8. Do not make an automatic hiring decision.
 9. The final decision must remain with the human recruiter.
+10. Do not infer or consider protected characteristics, including age, race, ethnicity, national origin, sex, gender, religion, disability, or family status.
+11. Phrase recommendations as suggestions for further human review. Never recommend rejecting, disqualifying, or not hiring a candidate.
 
 SCORING:
 
@@ -297,7 +301,7 @@ experience_summary:
 Short explanation of relevant experience.
 
 recommendation:
-Recruitment recommendation based on available evidence.
+Non-final suggestion for further recruiter review based only on job-related evidence.
 
 explanation:
 Detailed explanation of the evaluation.
@@ -333,8 +337,8 @@ Return JSON only.
     except ValidationError as exc:
 
         logger.error(
-            "Gemini screening response failed schema validation: %s",
-            str(exc)
+            "Gemini screening response failed schema validation (%s).",
+            type(exc).__name__,
         )
 
         raise HTTPException(
@@ -347,14 +351,25 @@ Return JSON only.
 
     except Exception as exc:
 
-        logger.exception(
-            "Unexpected resume screening error."
+        logger.error(
+            "Unexpected resume screening error (%s).",
+            type(exc).__name__,
         )
 
         raise HTTPException(
             status_code=502,
             detail="Unable to complete AI resume screening."
         ) from exc
+
+    if re.search(
+        r"\b(?:reject|rejection|disqualif\w*|do\s+not\s+hire|not\s+qualified)\b",
+        result.recommendation,
+        re.IGNORECASE,
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="AI screening returned a non-compliant final hiring recommendation.",
+        )
 
     # --------------------------------------------------------
     # Validate matched and missing skills

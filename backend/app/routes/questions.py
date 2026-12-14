@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from ..core.authorization import require_recruiter
 from ..ai.gemini_client import gemini_json
 from ..ai.prompts import job_question_prompt
 from ..core.dependencies import current_user
@@ -13,7 +14,7 @@ def list_questions(db: Session = Depends(get_db)):
     return [serialize(q, ["id", "text", "category", "role", "difficulty", "expected_answer", "evaluation_criteria"]) for q in visible_records(db, Question).order_by(Question.id.desc()).all()]
 
 
-@router.post("/questions")
+@router.post("/questions", dependencies=[Depends(require_recruiter)])
 def create_question(payload: QuestionInput, db: Session = Depends(get_db)):
     question = Question(**payload.model_dump())
     db.add(question)
@@ -22,7 +23,7 @@ def create_question(payload: QuestionInput, db: Session = Depends(get_db)):
     return serialize(question, ["id", "text", "category", "role", "difficulty", "expected_answer", "evaluation_criteria"])
 
 
-@router.post("/questions/batch")
+@router.post("/questions/batch", dependencies=[Depends(require_recruiter)])
 def create_questions_batch(payload: QuestionBatchInput, db: Session = Depends(get_db)):
     questions = [Question(**item.model_dump()) for item in payload.questions]
     db.add_all(questions)
@@ -33,7 +34,7 @@ def create_questions_batch(payload: QuestionBatchInput, db: Session = Depends(ge
     ]
 
 
-@router.patch("/questions/{question_id}")
+@router.patch("/questions/{question_id}", dependencies=[Depends(require_recruiter)])
 def update_question(question_id: int, payload: QuestionInput, db: Session = Depends(get_db)):
     question = visible_record(db, Question, question_id)
     if not question:
@@ -45,7 +46,7 @@ def update_question(question_id: int, payload: QuestionInput, db: Session = Depe
     return serialize(question, ["id", "text", "category", "role", "difficulty", "expected_answer", "evaluation_criteria"])
 
 
-@router.delete("/questions/{question_id}")
+@router.delete("/questions/{question_id}", dependencies=[Depends(require_recruiter)])
 def delete_question(question_id: int, db: Session = Depends(get_db)):
     question = visible_record(db, Question, question_id)
     if not question:
@@ -55,7 +56,7 @@ def delete_question(question_id: int, db: Session = Depends(get_db)):
     return {"deleted": True}
 
 
-@router.post("/jobs/{job_id}/generate-questions")
+@router.post("/jobs/{job_id}/generate-questions", dependencies=[Depends(require_recruiter)])
 def generate_job_questions(job_id: int, payload: QuestionGenerationInput, db: Session = Depends(get_db)):
     job = visible_record(db, Job, job_id)
     if not job:

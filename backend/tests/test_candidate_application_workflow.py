@@ -3,7 +3,14 @@ import json
 from conftest import client, create_job, docx_bytes
 
 
-def test_workflow_a_resume_candidate_job_application_and_duplicate_prevention(headers):
+def test_workflow_a_resume_candidate_job_application_and_duplicate_prevention(headers, monkeypatch):
+    from backend.app.routes import candidates as candidate_routes
+
+    monkeypatch.setattr(
+        candidate_routes,
+        "upload_resume_to_storage",
+        lambda **kwargs: f"{kwargs['candidate_id']}/{kwargs['original_filename']}",
+    )
     job = create_job(headers, title="Backend Platform Engineer")
     resume = docx_bytes(
         "Taylor Test\n"
@@ -33,6 +40,7 @@ def test_workflow_a_resume_candidate_job_application_and_duplicate_prevention(he
     )
     assert candidate_response.status_code == 200, candidate_response.text
     candidate = candidate_response.json()
+    assert candidate["resume_path"].endswith("/taylor.docx")
     assert candidate["email"] == "taylor.test@example.com"
     assert candidate["experience"] == 5
     assert {"Python", "FastAPI"}.issubset(candidate["skills"])

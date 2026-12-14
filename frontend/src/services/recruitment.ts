@@ -33,6 +33,7 @@ export const candidateService = {
   parseResume: (payload: FormData, onUploadProgress?: UploadProgressHandler) =>
     api.post('/candidates/parse-resume', payload, { headers: { 'Content-Type': 'multipart/form-data' }, onUploadProgress }),
   get: (id: number) => api.get(`/candidates/${id}`),
+  downloadResume: (id: number) => api.get(`/candidates/${id}/resume`, { responseType: 'blob' }),
   update: (id: number, payload: unknown) => api.patch(`/candidates/${id}`, payload),
   delete: (id: number) => api.delete(`/candidates/${id}`),
   uploadResume: (id: number, payload: FormData, onUploadProgress?: UploadProgressHandler) =>
@@ -59,6 +60,9 @@ export const applicationService = {
 }
 
 export const screeningService = {
+  matches: (jobId: number) => api.get(`/jobs/${jobId}/matches`),
+  matchCandidates: (jobId: number) => api.post(`/jobs/${jobId}/match-candidates`),
+  matchCandidate: (jobId: number, candidateId: number) => api.post(`/jobs/${jobId}/candidates/${candidateId}/match`),
   upload: (jobId: number, payload: FormData, onUploadProgress?: UploadProgressHandler) =>
     api.post(`/jobs/${jobId}/screen-resumes`, payload, { headers: { 'Content-Type': 'multipart/form-data' }, onUploadProgress }),
 }

@@ -4,12 +4,23 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      JWT_SECRET: ${JWT_SECRET:-replace-this-before-deployment}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env file before starting}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-fortiv-recruitment-api}
+      AUTH_LOGIN_MAX_ATTEMPTS: ${AUTH_LOGIN_MAX_ATTEMPTS:-5}
+      AUTH_LOGIN_IP_MAX_ATTEMPTS: ${AUTH_LOGIN_IP_MAX_ATTEMPTS:-30}
+      AUTH_LOGIN_WINDOW_SECONDS: ${AUTH_LOGIN_WINDOW_SECONDS:-300}
+      AUTH_LOGIN_BLOCK_SECONDS: ${AUTH_LOGIN_BLOCK_SECONDS:-60}
+      GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-60}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      DEMO_SEED: ${DEMO_SEED:-false}
-      DATABASE_URL: sqlite:////app/data/fortiv.db
+      DEMO_MODE: ${DEMO_MODE:-${DEMO_SEED:-false}}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+      PUBLIC_REGISTRATION_ENABLED: ${PUBLIC_REGISTRATION_ENABLED:-false}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/fortiv.db}
       UPLOAD_DIR: /app/uploads
       CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      SUPABASE_RESUME_BUCKET: ${SUPABASE_RESUME_BUCKET:-candidate-resumes}
     volumes:
       - fortiv-data:/app/data
       - fortiv-uploads:/app/uploads

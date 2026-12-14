@@ -6,16 +6,20 @@ import fortivLogo from '../assets/fortiv-logo.png'
 
 type AuthMode = 'login' | 'setup' | 'register'
 
-export function Login({ onLogin }: { onLogin: (email: string, password: string, name: string, mode: AuthMode) => Promise<void> }) {
+export function Login({ onLogin, notice = '' }: { onLogin: (email: string, password: string, name: string, mode: AuthMode) => Promise<void>; notice?: string }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [mode, setMode] = useState<AuthMode | null>(null)
+  const [registrationEnabled, setRegistrationEnabled] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     authService.setupStatus()
-      .then((r) => setMode(r.data.setup_required ? 'setup' : 'login'))
+      .then((r) => {
+        setRegistrationEnabled(Boolean(r.data.registration_enabled))
+        setMode(r.data.setup_required ? 'setup' : 'login')
+      })
       .catch((e) => setError(friendlyError(e)))
   }, [])
   const submit = async (event: FormEvent) => {
@@ -41,12 +45,13 @@ export function Login({ onLogin }: { onLogin: (email: string, password: string, 
           <div className="login-welcome"><div className="login-icon"><Users size={20} /></div><span>{mode === 'login' ? 'WELCOME BACK' : 'JOIN THE WORKSPACE'}</span></div>
           <h2>{mode === 'setup' ? 'Set up your workspace' : mode === 'register' ? 'Create your account' : 'Sign in to your workspace'}</h2>
           <p>{mode === 'setup' ? 'Create the first recruiter account for this workspace.' : mode === 'register' ? 'Create a recruiter account to access your talent hub.' : 'Enter your details to access your talent hub.'}</p>
+          {notice && <div className="session-notice" role="status">{notice}</div>}
           {error && <div className="form-error">{error}</div>}
           {isAccountForm && <label>Your name<input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} minLength={2} required /></label>}
           <label>Email address<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
           <label>Password<input type="password" autoComplete={isAccountForm ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} minLength={isAccountForm ? 12 : undefined} required /></label>
           <button className="primary-btn login-submit" disabled={busy || mode === null}>{busy ? <LoaderCircle size={17} className="spin" /> : null} {mode === 'setup' ? 'Create workspace' : mode === 'register' ? 'Create account' : 'Sign in'} <ArrowRight size={17} /></button>
-          {mode === 'login' && <button type="button" className="auth-switch" onClick={() => { setMode('register'); setError('') }}>New to Fortiv? <b>Create an account</b></button>}
+          {mode === 'login' && registrationEnabled && <button type="button" className="auth-switch" onClick={() => { setMode('register'); setError('') }}>New to Fortiv? <b>Create an account</b></button>}
           {mode === 'register' && <button type="button" className="auth-switch" onClick={() => { setMode('login'); setError('') }}>Already have an account? <b>Sign in</b></button>}
           {isAccountForm && <div className="demo-hint"><Sparkles size={15} /> Your account will be stored in this workspace database.</div>}
         </form>

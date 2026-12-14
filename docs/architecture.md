@@ -46,9 +46,9 @@ flowchart TB
   end
   subgraph Persistence[Persistence tier]
     ORM[SQLAlchemy ORM]
-    SQLite[(SQLite database)]
-    Uploads[(Local upload directory / Docker volume)]
-    DomainServices --> ORM --> SQLite
+    RelationalDB[(SQLite local or PostgreSQL)]
+    Uploads[(Private Supabase Storage\nor restricted local upload directory)]
+    DomainServices --> ORM --> RelationalDB
     DocumentAI --> Uploads
     ResourceRoutes --> Uploads
   end
@@ -105,18 +105,18 @@ sequenceDiagram
   API-->>UI: Screening result
 ```
 
-The local parser supports PDF and DOCX. The AI provider is external and optional. Screening fails closed if consent is absent, resume text is missing, Gemini is unavailable, or the response fails validation.
+The local parser supports PDF and DOCX. The AI provider is external and optional. Screening fails closed if consent is absent, resume text is missing, Gemini is unavailable, or the response fails validation. Supabase provides PostgreSQL and optional private Storage; application login is custom JWT authentication, not Supabase Auth.
 
 ## 6. Deployment topology
 
-The Compose configuration builds a Python backend image and a multi-stage frontend image. The frontend build uses Node, then copies static assets into Nginx. Compose maps the UI to host port `5173` and API to `8000`; SQLite and uploads are persisted in named volumes.
+The Compose configuration builds a Python backend image and a multi-stage frontend image. The frontend build uses Node, then copies static assets into Nginx. Compose maps the UI to host port `5173` and API to `8000`; local SQLite and uploads use named volumes when PostgreSQL or Supabase Storage is not configured.
 
 ```mermaid
 flowchart LR
   User[Browser] -->|localhost:5173| Nginx[Nginx frontend container]
   Nginx --> Static[Built React assets]
   User -->|localhost:8000/api| FastAPI[FastAPI backend container]
-  FastAPI --> SQLite[(fortiv-data volume)]
+  FastAPI --> DB[(SQLite volume or configured PostgreSQL)]
   FastAPI --> Uploads[(fortiv-uploads volume)]
   FastAPI -. optional HTTPS .-> Gemini[Gemini API]
 ```
@@ -124,8 +124,9 @@ flowchart LR
 ## 7. Key architectural decisions
 
 1. **Modular monolith:** simple local development and deployment while preserving route/service/model separation.
-2. **SQLite:** low operational overhead for a small internal prototype; not a claim of high-concurrency production readiness.
+2. **SQLite local default:** low operational overhead for development; PostgreSQL is supported for the configured internal deployment.
 3. **Local resume extraction:** document text extraction does not require sending every uploaded file to an AI provider.
 4. **Explicit AI consent:** screening requests include a consent flag before resume text is sent to Gemini.
 5. **Structured AI outputs:** Pydantic validation and skill checks reduce the risk of persisting malformed model output.
-6. **Separate document storage:** database rows store metadata and paths; uploaded bytes live in a filesystem directory or persistent Docker volume.
+6. **Separate document storage:** database rows store metadata and paths; resume bytes live in private Supabase Storage when configured, otherwise in the restricted upload directory.
+7. **Single shared workspace:** current records have no organization/workspace ownership; API role checks are not tenant isolation or PostgreSQL RLS.

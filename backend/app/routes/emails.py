@@ -1,6 +1,7 @@
 import re
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from ..core.authorization import require_recruiter
 from ..ai.gemini_client import gemini_json
 from ..ai.prompts import email_draft_prompt
 from ..core.dependencies import current_user
@@ -14,7 +15,7 @@ def list_email_templates(db: Session = Depends(get_db)):
     return [serialize(t, ["id", "name", "subject", "body", "category"]) for t in visible_records(db, EmailTemplate).order_by(EmailTemplate.id.desc()).all()]
 
 
-@router.post("/email-templates")
+@router.post("/email-templates", dependencies=[Depends(require_recruiter)])
 def create_email_template(payload: EmailTemplateInput, db: Session = Depends(get_db)):
     template = EmailTemplate(**payload.model_dump())
     db.add(template)
@@ -23,7 +24,7 @@ def create_email_template(payload: EmailTemplateInput, db: Session = Depends(get
     return serialize(template, ["id", "name", "subject", "body", "category"])
 
 
-@router.patch("/email-templates/{template_id}")
+@router.patch("/email-templates/{template_id}", dependencies=[Depends(require_recruiter)])
 def update_email_template(template_id: int, payload: EmailTemplateInput, db: Session = Depends(get_db)):
     template = visible_record(db, EmailTemplate, template_id)
     if not template:
@@ -35,7 +36,7 @@ def update_email_template(template_id: int, payload: EmailTemplateInput, db: Ses
     return serialize(template, ["id", "name", "subject", "body", "category"])
 
 
-@router.delete("/email-templates/{template_id}")
+@router.delete("/email-templates/{template_id}", dependencies=[Depends(require_recruiter)])
 def delete_email_template(template_id: int, db: Session = Depends(get_db)):
     template = visible_record(db, EmailTemplate, template_id)
     if not template:
@@ -54,7 +55,7 @@ def email_provider_status():
     return {"configured": False, "provider": None, "message": "External email sending is not configured. Drafts can be saved here and sent from your email client."}
 
 
-@router.post("/email-drafts/generate")
+@router.post("/email-drafts/generate", dependencies=[Depends(require_recruiter)])
 def generate_email_draft(payload: EmailDraftGenerationInput, db: Session = Depends(get_db)):
     job = visible_record(db, Job, payload.job_id) if payload.job_id else None
     if payload.job_id and not job:
@@ -84,7 +85,7 @@ def list_email_drafts(db: Session = Depends(get_db)):
     return [serialize(draft, ["id", "recipient", "subject", "body", "status", "template_id", "created_at", "updated_at"]) for draft in drafts]
 
 
-@router.post("/email-drafts")
+@router.post("/email-drafts", dependencies=[Depends(require_recruiter)])
 def create_email_draft(payload: EmailDraftInput, db: Session = Depends(get_db)):
     recipients = [address.strip() for address in payload.recipient.split(",") if address.strip()]
     if not recipients or any(not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address) for address in recipients):
@@ -98,7 +99,7 @@ def create_email_draft(payload: EmailDraftInput, db: Session = Depends(get_db)):
     return serialize(draft, ["id", "recipient", "subject", "body", "status", "template_id", "created_at", "updated_at"])
 
 
-@router.patch("/email-drafts/{draft_id}")
+@router.patch("/email-drafts/{draft_id}", dependencies=[Depends(require_recruiter)])
 def update_email_draft(draft_id: int, payload: EmailDraftInput, db: Session = Depends(get_db)):
     draft = db.get(EmailDraft, draft_id)
     if not draft:
@@ -113,7 +114,7 @@ def update_email_draft(draft_id: int, payload: EmailDraftInput, db: Session = De
     return serialize(draft, ["id", "recipient", "subject", "body", "status", "template_id", "created_at", "updated_at"])
 
 
-@router.delete("/email-drafts/{draft_id}")
+@router.delete("/email-drafts/{draft_id}", dependencies=[Depends(require_recruiter)])
 def delete_email_draft(draft_id: int, db: Session = Depends(get_db)):
     draft = db.get(EmailDraft, draft_id)
     if not draft:
@@ -123,7 +124,7 @@ def delete_email_draft(draft_id: int, db: Session = Depends(get_db)):
     return {"deleted": True}
 
 
-@router.post("/email-drafts/{draft_id}/send")
+@router.post("/email-drafts/{draft_id}/send", dependencies=[Depends(require_recruiter)])
 def send_email_draft(draft_id: int, db: Session = Depends(get_db)):
     if not db.get(EmailDraft, draft_id):
         raise HTTPException(404, "Email draft not found")

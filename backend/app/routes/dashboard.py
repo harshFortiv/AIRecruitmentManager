@@ -14,7 +14,7 @@ def dashboard(db: Session = Depends(get_db)):
         *([] if DEMO_MODE else [Application.is_demo.is_(False)]),
         Application.status.in_(["Shortlisted", "Interview", "Offer"]),
     ).distinct().count()
-    pipeline_statuses = ["New", "Review", "Screening", "Shortlisted", "Interview", "Offer", "Rejected"]
+    pipeline_statuses = ["New", "Review", "Screening", "Shortlisted", "Interview", "Offer", "Hired", "Rejected"]
     return {
         "total_candidates": visible_records(db, Candidate).count(),
         "active_jobs": active_jobs,
