@@ -10,25 +10,12 @@ from backend.app.core.login_rate_limit import LoginRateLimiter
 from backend.app.routes.auth import login_rate_limiter
 
 
-def test_login_rate_limit_returns_429_and_expires(headers):
-    login_rate_limiter.reset()
-    email = f"{uuid4().hex}@example.com"
-    try:
-        for _ in range(AUTH_LOGIN_MAX_ATTEMPTS):
-            response = client.post(
-                "/api/auth/login",
-                json={"email": email, "password": "incorrect-password"},
-            )
-            assert response.status_code == 401
-
-        throttled = client.post(
-            "/api/auth/login",
-            json={"email": email, "password": "incorrect-password"},
-        )
-        assert throttled.status_code == 429
-        assert int(throttled.headers["retry-after"]) > 0
-    finally:
-        login_rate_limiter.reset()
+def test_legacy_local_login_endpoint_is_disabled():
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "person@example.com", "password": "not-used-anymore"},
+    )
+    assert response.status_code == 410
 
 
 def test_rate_limiter_block_is_temporary_and_success_resets_email_attempts():

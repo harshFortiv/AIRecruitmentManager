@@ -1,16 +1,19 @@
 import type { AxiosProgressEvent } from 'axios'
 import { api } from './api'
+import { supabase } from './supabase'
 
 type UploadProgressHandler = (event: AxiosProgressEvent) => void
 
 export const authService = {
-  setupStatus: () => api.get('/auth/setup-status'),
-  authenticate: (email: string, password: string, name: string, mode: 'login' | 'setup' | 'register') =>
-    api.post(
-      mode === 'setup' ? '/auth/setup' : mode === 'register' ? '/auth/register' : '/auth/login',
-      mode === 'login' ? { email, password } : { name, email, password },
-    ),
+  authenticate: async (email: string, password: string) => {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) throw error
+    if (!data.session) throw new Error('Supabase did not return an active session.')
+    return data.session
+  },
+  signOut: () => supabase.auth.signOut(),
 }
+
 
 export const workspaceService = {
   dashboard: () => api.get('/dashboard'),

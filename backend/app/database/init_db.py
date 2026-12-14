@@ -155,7 +155,7 @@ def initialize_database() -> None:
         },
         "questions": {"is_demo": "BOOLEAN NOT NULL DEFAULT FALSE"},
         "email_templates": {"is_demo": "BOOLEAN NOT NULL DEFAULT FALSE"},
-        "users": {"is_demo": "BOOLEAN NOT NULL DEFAULT FALSE"},
+        "users": {"is_demo": "BOOLEAN NOT NULL DEFAULT FALSE", "supabase_auth_id": "VARCHAR(36)"},
     }
     with engine.begin() as connection:
         if engine.dialect.name == "sqlite":

@@ -8,6 +8,7 @@ import {
 import './App.css'
 import { friendlyError, initials } from './services/api'
 import { authService, workspaceService } from './services/recruitment'
+import { supabase } from './services/supabase'
 import { Login } from './pages/Login'
 import type { Application, Candidate, Dashboard, EmailDraft, EmailTemplate, Interview, Job, Question, Recruiter, Screening, Section } from './types'
 import fortivLogo from './assets/fortiv-logo.png'
@@ -32,7 +33,8 @@ const navItems: { label: Section; icon: typeof LayoutDashboard; group: string }[
 ]
 
 function App() {
-  const [token, setToken] = useState(localStorage.getItem('fortiv-token'))
+  const [token, setToken] = useState<string | null>(null)
+  const [authReady, setAuthReady] = useState(false)
   const [currentUser, setCurrentUser] = useState<Recruiter | null>(null)
   const [section, setSection] = useState<Section>('Overview')
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
@@ -75,10 +77,26 @@ function App() {
       setCurrentUser(me.data)
     } catch (e) {
       if (axios.isAxiosError(e) && e.response?.status === 401) {
-        localStorage.removeItem('fortiv-token'); setToken(null); setCurrentUser(null)
+        void supabase.auth.signOut(); setToken(null); setCurrentUser(null)
       } else setError(friendlyError(e))
     } finally { setLoading(false) }
   }
+
+  useEffect(() => {
+    let mounted = true
+    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (!mounted) return
+      if (sessionError) setAuthNotice('Your session could not be restored. Please sign in again.')
+      setToken(data.session?.access_token ?? null)
+      setAuthReady(true)
+    })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setToken(session?.access_token ?? null)
+      if (!session) setCurrentUser(null)
+      setAuthReady(true)
+    })
+    return () => { mounted = false; subscription.unsubscribe() }
+  }, [])
 
   useEffect(() => {
     if (!token) return
@@ -110,18 +128,17 @@ function App() {
   const filteredJobs = useMemo(() => jobs.filter((j) => `${j.title} ${j.department} ${j.location} ${j.skills.join(' ')} ${j.description}`.toLowerCase().includes(search.toLowerCase())), [jobs, search])
   const filteredApplications = useMemo(() => applications.filter((a) => `${a.candidate.name} ${a.candidate.email} ${a.job.title} ${a.status}`.toLowerCase().includes(search.toLowerCase())), [applications, search])
 
-  const signOut = () => { localStorage.removeItem('fortiv-token'); setToken(null); setCurrentUser(null); setAuthNotice('') }
-  const handleLogin = async (email: string, password: string, name: string, mode: 'login' | 'setup' | 'register') => {
-    const result = await authService.authenticate(email, password, name, mode)
-    localStorage.setItem('fortiv-token', result.data.access_token)
-    setCurrentUser(result.data.user)
+  const signOut = () => { void authService.signOut(); setToken(null); setCurrentUser(null); setAuthNotice('') }
+  const handleLogin = async (email: string, password: string) => {
+    const session = await authService.authenticate(email, password)
     setAuthNotice('')
     setError('')
     setLoading(true)
-    setToken(result.data.access_token)
+    setToken(session.access_token)
   }
   const success = (message: string) => { setNotice(message); setShowForm(false); void loadData() }
 
+  if (!authReady) return <div className="loading-state"><LoaderCircle className="spin" size={18} /> Restoring secure session…</div>
   if (!token) return <Login onLogin={handleLogin} notice={authNotice} />
 
   return (

@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 test_id = uuid.uuid4().hex
 test_db = Path(tempfile.gettempdir(), f"fortiv_ats_{test_id}.db").as_posix()
 os.environ["DATABASE_URL"] = f"sqlite:///{test_db}"
-os.environ["JWT_SECRET"] = "test-only-signing-secret-that-is-long-enough"
-os.environ["ALGORITHM"] = "HS256"
-os.environ["JWT_AUDIENCE"] = "fortiv-tests"
+os.environ["SUPABASE_URL"] = "https://example.supabase.co"
+os.environ["SUPABASE_PUBLISHABLE_KEY"] = "test-publishable-key"
+os.environ["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key"
 os.environ["AUTH_LOGIN_MAX_ATTEMPTS"] = "5"
 os.environ["AUTH_LOGIN_IP_MAX_ATTEMPTS"] = "30"
 os.environ["AUTH_LOGIN_WINDOW_SECONDS"] = "300"
@@ -25,6 +25,11 @@ os.environ["PUBLIC_REGISTRATION_ENABLED"] = "false"
 from backend.app import main  # noqa: E402
 from backend.app.database.connection import Base  # noqa: E402
 from backend.app.database.init_db import initialize_database  # noqa: E402
+from backend.app.models.entities import User  # noqa: E402
+from backend.app.core import auth as auth_core  # noqa: E402
+from backend.app.routes import users as users_routes  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
 
 app = main.app
 initialize_database()
@@ -40,22 +45,53 @@ def clean_database():
     yield
 
 
+_TEST_AUTH_USERS: dict[str, tuple[str, str]] = {}
+
+
+def _test_verify_token(token: str):
+    if not token.startswith("test-token:"):
+        raise HTTPException(status_code=401, detail="Invalid test token")
+    email = token.removeprefix("test-token:").lower()
+    for auth_id, (mapped_email, _name) in _TEST_AUTH_USERS.items():
+        if mapped_email == email:
+            return auth_id, mapped_email
+    raise HTTPException(status_code=401, detail="Unknown test user")
+
+
+class _FakeAuthAdmin:
+    def create_user(self, payload):
+        auth_id = str(uuid.uuid4())
+        email = payload["email"].lower()
+        _TEST_AUTH_USERS[auth_id] = (email, payload.get("user_metadata", {}).get("name", "Test User"))
+        return SimpleNamespace(user=SimpleNamespace(id=auth_id))
+
+    def delete_user(self, auth_id):
+        _TEST_AUTH_USERS.pop(str(auth_id), None)
+
+
+class _FakeSupabaseClient:
+    def __init__(self):
+        self.auth = SimpleNamespace(admin=_FakeAuthAdmin())
+
+
+auth_core.verify_supabase_access_token = _test_verify_token
+users_routes.create_client = lambda *_args, **_kwargs: _FakeSupabaseClient()
+
+
 @pytest.fixture(scope="module")
 def headers():
-    status = client.get("/api/auth/setup-status")
-    assert status.status_code == 200
-    if status.json()["setup_required"]:
-        response = client.post(
-            "/api/auth/setup",
-            json={"name": "Test Recruiter", "email": "recruiter@example.com", "password": "secure-test-password"},
+    with main.SessionLocal() as db:
+        user = User(
+            name="Test Admin",
+            email="recruiter@example.com",
+            password_hash="managed-by-supabase",
+            supabase_auth_id=str(uuid.uuid4()),
+            role="admin",
         )
-    else:
-        response = client.post(
-            "/api/auth/login",
-            json={"email": "recruiter@example.com", "password": "secure-test-password"},
-        )
-    assert response.status_code == 200
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+        db.add(user)
+        db.commit()
+        _TEST_AUTH_USERS[user.supabase_auth_id] = (user.email, user.name)
+    return {"Authorization": "Bearer test-token:recruiter@example.com"}
 
 
 def docx_bytes(text: str) -> bytes:

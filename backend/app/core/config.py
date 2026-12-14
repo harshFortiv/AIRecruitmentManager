@@ -12,19 +12,8 @@ DATABASE_URL = os.getenv(
     f"sqlite:///{(BASE_DIR / 'recruitment.db').as_posix()}",
 )
 
-# Authentication
-JWT_SECRET = os.getenv("JWT_SECRET", "")
-ALGORITHM = os.getenv("ALGORITHM", "HS256").upper()
-JWT_ISSUER = "fortiv-recruitment-api"
-JWT_AUDIENCE = os.getenv("JWT_AUDIENCE", "fortiv-recruitment-api")
-
-if len(JWT_SECRET) < 32:
-    raise RuntimeError("JWT_SECRET must be configured with at least 32 characters.")
-if ALGORITHM != "HS256":
-    raise RuntimeError("ALGORITHM must be HS256.")
-if not JWT_AUDIENCE.strip():
-    raise RuntimeError("JWT_AUDIENCE must not be empty.")
-
+# Authentication is delegated to Supabase Auth. The backend validates access tokens
+# through the Supabase Auth user endpoint and maps the Auth UUID to a local profile.
 
 def _positive_int_setting(name: str, default: int) -> int:
     try:
@@ -80,7 +69,10 @@ CORS_ORIGINS = [
 ]
 
 # Supabase
-SUPABASE_URL = os.getenv("SUPABASE_URL", "")
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_AUTH_PUBLISHABLE_KEY = (
+    os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("SUPABASE_ANON_KEY", "")
+)
 
 SUPABASE_PUBLISHABLE_KEY = (
     os.getenv("SUPABASE_PUBLISHABLE_KEY")

@@ -26,7 +26,7 @@ Candidate profiles, contact details, employment history, resume text, uploaded r
 - PostgreSQL RLS is disabled for the mapped app tables, and custom app JWTs are not Supabase Auth JWTs. Database access is performed by the backend using a server-side connection, so database credentials must remain private and network access restricted.
 - User management is API-only: admins can create users and change roles, but there is no UI for role administration, account suspension, or password reset.
 - The first-run `/api/auth/setup` endpoint is unauthenticated while the workspace has no users and creates the initial Admin account. Complete setup on a trusted network before exposing the service; public self-registration is disabled by default.
-- Use a strong externally managed `JWT_SECRET`; do not deploy the development fallback. Upgraded sessions without the new audience claim must sign in again.
+- Supabase Auth is the identity provider. The frontend uses the Supabase client to persist and refresh sessions; FastAPI validates bearer tokens through Supabase Auth and maps the Auth UUID to the local `users` profile. Never expose the Supabase service-role key to the browser.
 - Use HTTPS, trusted CORS origins, secure host/container configuration, and dependency updates.
 - Establish retention schedules and deletion procedures for candidate data and uploaded files.
 - Verify backup restoration, including both database and upload storage.

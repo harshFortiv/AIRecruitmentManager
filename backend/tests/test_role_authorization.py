@@ -18,12 +18,7 @@ def _create_role_user(admin_headers, role: str):
         },
     )
     assert created.status_code == 201, created.text
-    login = client.post(
-        "/api/auth/login",
-        json={"email": email, "password": "secure-role-test-password"},
-    )
-    assert login.status_code == 200, login.text
-    return created.json(), {"Authorization": f"Bearer {login.json()['access_token']}"}
+    return created.json(), {"Authorization": f"Bearer test-token:{email}"}
 
 
 def test_admin_manages_users_and_cannot_demote_last_admin(headers):

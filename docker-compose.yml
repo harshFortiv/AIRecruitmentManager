@@ -4,12 +4,6 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env file before starting}
-      JWT_AUDIENCE: ${JWT_AUDIENCE:-fortiv-recruitment-api}
-      AUTH_LOGIN_MAX_ATTEMPTS: ${AUTH_LOGIN_MAX_ATTEMPTS:-5}
-      AUTH_LOGIN_IP_MAX_ATTEMPTS: ${AUTH_LOGIN_IP_MAX_ATTEMPTS:-30}
-      AUTH_LOGIN_WINDOW_SECONDS: ${AUTH_LOGIN_WINDOW_SECONDS:-300}
-      AUTH_LOGIN_BLOCK_SECONDS: ${AUTH_LOGIN_BLOCK_SECONDS:-60}
       GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-60}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       DEMO_MODE: ${DEMO_MODE:-${DEMO_SEED:-false}}
@@ -19,6 +13,7 @@ services:
       UPLOAD_DIR: /app/uploads
       CORS_ORIGINS: http://localhost:5173,http://localhost:8080
       SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-${SUPABASE_ANON_KEY:-}}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
       SUPABASE_RESUME_BUCKET: ${SUPABASE_RESUME_BUCKET:-candidate-resumes}
     volumes:
@@ -31,7 +26,9 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        VITE_API_URL: http://localhost:8000/api
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000/api}
+        VITE_SUPABASE_URL: ${SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-${SUPABASE_ANON_KEY:-}}
     depends_on:
       - backend
     ports:

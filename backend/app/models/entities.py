@@ -14,7 +14,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[str] = mapped_column(String(255), default="managed-by-supabase")
+    supabase_auth_id: Mapped[str | None] = mapped_column(String(36), unique=True, nullable=True, index=True)
     role: Mapped[str] = mapped_column(String(40), default="recruiter")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 

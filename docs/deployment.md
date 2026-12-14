@@ -20,7 +20,7 @@ Named volumes:
 - `fortiv-data` → `/app/data` (SQLite database when `DATABASE_URL` is unset or points to SQLite)
 - `fortiv-uploads` → `/app/uploads` (local resumes/supporting documents)
 
-Set `JWT_AUDIENCE`, `AUTH_LOGIN_MAX_ATTEMPTS`, `AUTH_LOGIN_IP_MAX_ATTEMPTS`, `AUTH_LOGIN_WINDOW_SECONDS`, and `AUTH_LOGIN_BLOCK_SECONDS` through the root `.env` to tune token validation and login throttling. The built-in limiter is process-local; use shared rate limiting before running multiple API workers or replicas.
+Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` through the root `.env`. Also provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` as frontend build arguments. Apply the Supabase Auth UUID migration and link existing profiles before enabling sign-in.
 
 ## Common commands (PowerShell)
 

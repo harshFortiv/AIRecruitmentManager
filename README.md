@@ -312,7 +312,7 @@ Copy-Item backend\.env.example .env
 notepad .env
 ```
 
-Set a unique `JWT_SECRET` of at least 32 characters. Add `GEMINI_API_KEY` only if you intend to use Gemini features. Keep `.env` out of source control.
+Configure Supabase Auth and the public project URL/key as described in the Supabase Auth configuration section. Add `GEMINI_API_KEY` only if you intend to use Gemini features. Keep `.env` out of source control.
 
 ### 3. Start the backend
 
@@ -347,7 +347,7 @@ The sign-in page uses the backend's `/api/auth/setup` and `/api/auth/login` endp
 Docker runs locally; publishing an image to Docker Hub is not required.
 
 1. Install and start Docker Desktop.
-2. From the project root, create `.env` using the configuration section below. Set a strong `JWT_SECRET`; Compose refuses to start without one.
+2. From the project root, create `.env` using the configuration section below. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and the backend-only `SUPABASE_SERVICE_ROLE_KEY`.
 3. Build and start the services:
 
 ```powershell
@@ -391,21 +391,14 @@ The application loads the repository-root `.env` through `backend/app/core/confi
 
 | Variable | Purpose | Default / example |
 |---|---|---|
-| `JWT_SECRET` | Required signing secret; use a random value of at least 32 characters and the same value across backend instances | No default; required by Compose |
-| `ALGORITHM` | JWT signing algorithm; only HS256 is accepted | `HS256` |
-| `JWT_AUDIENCE` | Required JWT audience checked by protected APIs | `fortiv-recruitment-api` |
-| `AUTH_LOGIN_MAX_ATTEMPTS` | Failed attempts per normalized email in the time window | `5` |
-| `AUTH_LOGIN_IP_MAX_ATTEMPTS` | Failed attempts per source IP in the time window | `30` |
-| `AUTH_LOGIN_WINDOW_SECONDS` | Attempt aggregation window | `300` |
-| `AUTH_LOGIN_BLOCK_SECONDS` | Temporary throttle duration after reaching a limit | `60` |
 | `GEMINI_API_KEY` | Enables calls to Google Gemini | Empty (AI calls requiring Gemini will not work) |
 | `GEMINI_TIMEOUT_SECONDS` | Maximum wait for a Gemini HTTP request | `60` |
 | `DATABASE_URL` | SQLAlchemy database connection URL | `sqlite:///./fortiv.db`; PostgreSQL URLs are supported. Supabase Session Pooler connections require `sslmode=require` and use Psycopg 3. |
 | `UPLOAD_DIR` | Directory for uploaded resumes and supporting files | `uploads` locally; `/app/uploads` in Compose |
 | `DEMO_MODE` | Enables sample/demo records on startup; legacy `DEMO_SEED` is also accepted | `false` |
 | `DEMO_ADMIN_PASSWORD` | Optional password for the demo admin account when demo mode is enabled | Empty; no built-in demo password |
-| `PUBLIC_REGISTRATION_ENABLED` | Enables public recruiter account registration | `false` |
-| `SUPABASE_URL` | Supabase project URL for resume Storage | Empty |
+| `SUPABASE_URL` | Supabase project URL for Auth, PostgreSQL and Storage | Empty |
+| `SUPABASE_PUBLISHABLE_KEY` | Public project key used by frontend and backend token verification | Empty |
 | `SUPABASE_SERVICE_ROLE_KEY` | Backend-only Storage credential; never expose to the frontend | Empty |
 | `SUPABASE_RESUME_BUCKET` | Private Storage bucket for resumes | `candidate-resumes` |
 | `SCREENING_WEIGHT_SKILLS` | Local job-match weight for required skills | `0.50` |
@@ -494,7 +487,7 @@ Gemini timeout/provider-failure handling is also covered by mocked tests and doe
 ## Security, privacy, and operational notes
 
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes; plaintext passwords are not stored.
-- Passwords are checked against salted PBKDF2-HMAC-SHA256 hashes. Login issues a JWT signed with `JWT_SECRET` using HS256, with a Fortiv issuer, configured audience, subject, and 12-hour expiry. Protected APIs verify the signature, algorithm, issuer, audience, expiry, and current database user on each request.
+- Supabase Auth manages passwords, sessions, access-token issuance, and refresh. FastAPI validates each bearer token through Supabase Auth and resolves the Supabase Auth UUID to an existing local Fortiv user profile. Local PostgreSQL roles remain authoritative for Admin, Recruiter, and Viewer permissions.
 - Authentication is application-managed; Supabase Auth is not used. Protected resource routers use HTTP Bearer authentication, exposed in OpenAPI/Swagger. The frontend stores the app JWT in browser `localStorage` and attaches it to API requests. This remains vulnerable to token theft through a successful XSS attack; use a strict Content Security Policy, avoid unsafe HTML/script injection, and keep dependencies current. A secure HttpOnly cookie migration should be designed end-to-end with CSRF protection rather than partially enabled.
 - Roles are enforced by backend dependencies: Admin manages users and all recruitment resources; Recruiter manages recruitment resources; Viewer can read workspace data but cannot mutate it or download resume/supporting-document files. Admin user endpoints never return password hashes. Existing accounts keep their role values; role checks normalize case.
 - Login failures are throttled by normalized email and source IP. Defaults are 5 email attempts and 30 IP attempts in 300 seconds, followed by a 60-second temporary block. The limiter is in-memory and per API process; use a shared store or edge/API-gateway rate limiting before scaling to multiple workers or replicas.
@@ -531,3 +524,34 @@ SQLite is the default for local and Compose development; PostgreSQL/Supabase can
 - [Data model](docs/data-model.md)
 - [Deployment and operations](docs/deployment.md)
 - [Security and privacy](docs/security-privacy.md)
+
+
+## Supabase Auth configuration
+
+The frontend signs users in with Supabase Auth. FastAPI validates each access token against Supabase Auth and maps the Auth UUID to the existing `users.supabase_auth_id` profile. PostgreSQL recruitment records, local user roles, and the private resume Storage bucket remain in the existing Supabase project.
+
+### Required environment variables
+
+Backend (`.env`):
+
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`) for validating user sessions
+- `SUPABASE_SERVICE_ROLE_KEY` for server-side Auth user provisioning and existing private Storage operations; never expose this key to the browser
+
+Frontend (`frontend/.env`):
+
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`)
+- `VITE_API_URL`
+
+### Link existing Fortiv accounts (Option B)
+
+1. Apply `backend/migrations/20261214_add_supabase_auth_id.sql` to the existing Supabase PostgreSQL database. This is additive and preserves all current users and roles.
+2. Set the backend Supabase environment variables.
+3. From the repository root, run `python -m backend.scripts.migrate_users_to_supabase_auth`. The script lists existing local user profiles and prompts an administrator to set a new Supabase password for each account.
+4. Verify every existing `users` row has a `supabase_auth_id` before allowing those users to sign in. Existing PBKDF2 password hashes cannot be converted into Supabase passwords; each user must receive a new password. The old hash is retained temporarily but is no longer used for authentication.
+5. Set the same Supabase project URL and publishable key in the frontend environment and rebuild/restart the frontend and backend.
+
+New users created through the existing administrator-only `POST /api/users` endpoint are created in Supabase Auth and linked to a local profile while preserving the selected Fortiv role. Public self-registration and the former local password login endpoints are disabled.
+
+**Important:** Supabase Auth must be enabled in the Supabase project. Configure the allowed redirect URLs for the frontend origin. Do not place the service-role key in any `VITE_` variable or frontend file.
